@@ -28,19 +28,28 @@ MODE="${3:---dynamic}"
 
 # 自己在 NDK 里找工具，不拼死路径 —— prebuilt 目录名随宿主平台变
 # （linux-x86_64 / darwin-x86_64 / linux-aarch64），钉死会在换平台时失败。
+# ⚠️ 不用 `local name="$1" cand` —— `set -u` 下未赋值的 local 变量
+# 在某些 bash 版本会报 unbound variable，导致函数静默返回空
+# （CI 上实测：诊断信息里 "$NDK" 展开成两个空格，说明整个函数没跑对）。
 find_tool() {
-  local name="$1" cand
+  name="$1"
   for cand in "$NDK"/toolchains/llvm/prebuilt/*/bin/"$name"; do
-    [ -x "$cand" ] && { echo "$cand"; return 0; }
+    if [ -x "$cand" ]; then echo "$cand"; return 0; fi
   done
   return 1
 }
-NM="$(find_tool llvm-nm)" || {
-  echo "❌ 在 $NDK 里找不到 llvm-nm"
-  echo "   目录结构："
-  ls -d "$NDK"/toolchains/llvm/prebuilt/*/bin 2>/dev/null || echo "   （无 prebuilt 目录）"
+NM="$(find_tool llvm-nm)" || true
+if [ -z "$NM" ]; then
+  echo "❌ 在 [$NDK] 里找不到 llvm-nm"
+  echo "   NDK 目录存在吗：$([ -d "$NDK" ] && echo 是 || echo 否)"
+  echo "   各层结构："
+  ls -d "$NDK" 2>/dev/null
+  ls -d "$NDK"/toolchains 2>/dev/null
+  ls -d "$NDK"/toolchains/llvm 2>/dev/null
+  ls -d "$NDK"/toolchains/llvm/prebuilt/* 2>/dev/null
+  echo "   或者直接用 PATH 里的：$(command -v llvm-nm || echo 无)"
   exit 1
-}
+fi
 [ -f "$SO" ] || { echo "❌ 找不到 so: $SO"; exit 1; }
 
 OUT=$(mktemp)

@@ -12,18 +12,20 @@ NDK="${1:?需要 NDK 目录}"
 SO="${2:?需要 so 路径}"
 
 # 自己在 NDK 里找工具，不拼死路径 —— prebuilt 目录名随宿主平台变。
+# 见 verify-symbols.sh 的同名注释：不用 `local`（set -u 下会静默失败）
 find_tool() {
-  local name="$1" cand
+  name="$1"
   for cand in "$NDK"/toolchains/llvm/prebuilt/*/bin/"$name"; do
-    [ -x "$cand" ] && { echo "$cand"; return 0; }
+    if [ -x "$cand" ]; then echo "$cand"; return 0; fi
   done
   return 1
 }
-SZ="$(find_tool llvm-size)" || {
-  echo "❌ 在 $NDK 里找不到 llvm-size"
-  ls -d "$NDK"/toolchains/llvm/prebuilt/*/bin 2>/dev/null || echo "   （无 prebuilt 目录）"
+SZ="$(find_tool llvm-size)" || true
+if [ -z "$SZ" ]; then
+  echo "❌ 在 [$NDK] 里找不到 llvm-size"
+  ls -d "$NDK"/toolchains/llvm/prebuilt/* 2>/dev/null || echo "   （无 prebuilt 目录）"
   exit 1
-}
+fi
 [ -f "$SO" ] || { echo "❌ 找不到 so: $SO"; exit 1; }
 
 echo "--- 段构成 ---"
