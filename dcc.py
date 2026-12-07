@@ -756,11 +756,51 @@ def compile_dex(apkfile, filtercfg, obfus, dynamic_register, allow_global,
               % (len(dex_files), len(dex_files) - len(_usable), len(_usable)))
     dex_files = _usable
 
-    for dex in dex_files:
-        dex_analysis.add(dex)
+    # ── 按需分析：只给将被抽取的方法建 MethodAnalysis（2026-12）─────────
+    #
+    # 曾经直接 dex_analysis.add(dex)，它无条件给【每个方法】构造
+    # MethodAnalysis（解析基本块 + 异常表 + 可抛出指令扫描）。实测样本
+    # （32535 个方法）：18.9 s，而实际只抽 97 个方法 → 浪费 99.7%。
+    # 按需建则 ClassAnalysis 几乎零成本、MethodAnalysis 约 0.1 ms/个，
+    # 合起来 0.01 s。
+    #
+    # 为什么必须先筛后建（顺序不能反）：
+    #   · MethodFilter 只用 vm（get_methods/get_classes/注解），不碰 analysis
+    #     → 可以先跑；
+    #   · 但 Dex2C.get_source_method 里 vm x.get_method(m) 要求 analysis.methods
+    #     里已有该方法 → 必须先知道哪些方法要抽，再建。
+    #
+    # ClassAnalysis 仍对全部类建：MethodFilter 的注解扫描、以及跨 dex 类型
+    # 解析会用到 classes 索引。它只包一层对象，实测成本约 0s。
+    _filters = {}           # dex index -> MethodFilter（构造一次，两轮复用）
+    for _i, dex in enumerate(dex_files):
+        for current_class in dex.get_classes():
+            dex_analysis.classes[current_class.get_name()] = analysis.ClassAnalysis(
+                current_class
+            )
+        # ⚠️ 必须先 reload()：DalvikVMFormat 刚构造时 EncodedMethod.class_name
+        #    全是 None，要靠 reload() 从 CM 里取回类名/方法名/原型。
+        #    原先这一步是 analysis.add() 的【隐藏副作用】触发的
+        #    （MethodAnalysis.__init__ → method.get_code() → reload）。
+        #    跳过整包 add 后它不再发生，MethodFilter 会在 "".join(None) 崩掉。
+        #    reload 只读 constant pool 不建基本块，成本可忽略。
+        for _m in dex.get_methods():
+            _m.reload()
+        _f = MethodFilter(parsed_rules, dex)
+        _filters[_i] = _f
+        for m in dex.get_methods():
+            # ⚠️ 顺序不能反：先 should_compile 再算 JniLongName。
+            # dex.get_methods() 里有些方法没绑定类（class_name 为 None，
+            # 实测 fixture 里有 32 个），JniShortName 会 assert 其以 'L' 开头
+            # → TypeError。原代码靠 should_compile 先返回 False 短路掉它们。
+            if not _f.should_compile(m):
+                continue
+            if len(JniLongName(*get_method_triple(m))) > 220:
+                continue
+            dex_analysis.methods[m] = analysis.MethodAnalysis(dex, m)
 
-    for dex in dex_files:
-        method_filter = MethodFilter(parsed_rules, dex)
+    for _i, dex in enumerate(dex_files):
+        method_filter = _filters[_i]
 
         compiler = Dex2C(dex, dex_analysis, obfus, dynamic_register)
 
