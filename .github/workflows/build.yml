@@ -156,11 +156,13 @@ jobs:
           [ -d "$NDK" ] || { echo "❌ 没有 NDK"; exit 1; }
           echo "ndk=$NDK" >> "$GITHUB_OUTPUT"
 
-      # 样本 APK：本仓库 .gitignore 忽略 *.apk（刻意 —— 4.7MB 的包不该跟着
-      # 9.5MB 的引擎分发包走）。三条取法见 fetch-sample-apk.py 的头注释。
+      # 样本 APK：消费方的 artifact-pipeline/scripts/样本.apk（公开仓库，
+      # git 跟踪）。**默认 HTTP 直下，零配置** —— 不需要任何 secret。
+      #
+      # 为什么不下 git clone：单文件 4.7MB，clone 要协商 pack + 拉 refs +
+      # 再取 blob，慢且容易被中间网络掐断。一次 GET 就完事。
       #
       # ⚠️ 退出码语义：0=取到，3=没有样本（跳过，不算失败），其它=真失败。
-      # 用 exit 3 而不是直接 exit 0，是为了区分"没配 secret"和"配了但取坏了"。
       - name: Fetch sample APK
         id: sample
         env:

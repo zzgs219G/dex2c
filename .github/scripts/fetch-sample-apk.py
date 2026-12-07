@@ -1,60 +1,73 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""取 CI 用的样本 APK。
-
-## 为什么不入库到本仓库
-
-本仓库 `.gitignore` 忽略 `*.apk`（刻意如此 —— 二进制样本不该跟着引擎走，
-引擎分发包 `tools/dex2c.zip` 只有 9.5 MB，塞个 4.7 MB 的 APK 进去不合适）。
-
-## 样本从哪来
-
-用**消费方仓库**里的同一份样本，两条路：
-
-  1. `D2C_SAMPLE_APK_B64` secret（base64 编码的 APK）
-     最直接，但需要手动配置一次。
-     ⚠️ **环境变量有大小上限（实测 ~2MB，6.3MB 的 base64 直接 E2BIG）**。
-       大 APK 请改用 `D2C_SAMPLE_APK_PATH`（runner 上的文件路径）——
-       比如用 actions/cache 或前一步下载好的文件。
-
-  2. 从 `artifact-pipeline` 仓库取
-     样本在那边是 **git 跟踪的**（`scripts/样本.apk`），路径固定。
-     需要 `D2C_PIPELINE_TOKEN`（对私有仓库的 read 权限）。
-
-两者都没有时**不失败** —— 打 warning 跳过完整构建。skeleton job 仍然
-用 fixture dex 覆盖全部代码生成路径，不会因为缺样本而失去保护。
+"""取 CI 用的样本 APK —— 从消费方公开仓库 HTTP 直接下载。
 
 ## 样本是什么
 
-`com.xixin.box`（简盒）v2.1.2 —— 用户提供的私有包，**没有公开下载地址**。
-不写死任何 URL：写死了会在包更新/下架时静默失效。
+`artifact-pipeline/scripts/样本.apk`（git 跟踪，4.7 MB）
+= `com.xixin.box`（简盒）v2.1.2，用户提供的私有包，无公开下载页。
+它所在的仓库 `zzgs219G/artifact-pipeline` 是**公开的**，所以匿名可下。
 
-用法：
-    python3 fetch-sample-apk.py <输出路径>
-    → 成功: exit 0，APK 在输出路径
-    → 无样本可用: exit 3（调用方据此跳过，不当失败）
+## 为什么用 api.github.com 而不是 raw.githubusercontent.com
+
+实测（2026-12，同一台机器）：
+
+    raw.githubusercontent.com   不可达（Connection refused）
+    api.github.com             可达
+    github.com                 可达
+    codeload.github.com        可达
+
+`raw.githubusercontent.com` 在某些网络环境（含本地 Termux）被挡。
+`api.github.com` 的 contents 接口带 `Accept: application/vnd.github.raw`
+能直接拿到文件正文，且更可达。
+
+## 截断是真实存在的，必须重试 + size 校验
+
+实测同一 URL 连下 3 次：2 次完整（4,725,310 B），1 次只到 427,175 B
+（HTTP 200 但连接被中途 reset）。**截断的 APK 不会立刻报错** ——
+它会在 ndk-build 之后、甚至在真机上才暴露。所以：
+  · 每次下载后校验大小（EXPECTED_SIZE，容差 5%）
+  · 不达标就重试，最多 3 次
+  · 三次都不到就明确失败，不把半个文件交出去
+
+## 三条路线（按顺序尝试）
+
+  1. `D2C_SAMPLE_APK_PATH`    runner 上已有文件（最高优先级，零网络）
+  2. HTTP 下载公开仓库的样本   **默认路线，零配置**
+  3. `D2C_SAMPLE_APK_B64`     secret（仓库转私有 / 离线时兜底）
+     ⚠️ 环境变量上限 ~2MB，4.7MB 的包 base64 后 6.3MB 会 E2BIG
+
+## 退出码
+
+  0  取到        → 继续完整构建
+  3  没有样本    → 跳过，**不算失败**（skeleton job 仍保护代码生成）
+  1  真失败      → 必须红（配了但取坏了，不能被当跳过）
+
+用法：python3 fetch-sample-apk.py <输出路径>
 """
 
 import base64
 import os
-import subprocess
 import sys
+import urllib.error
+import urllib.parse
+import urllib.request
 
-# 消费方仓库（可被环境变量覆盖，方便 fork）
 PIPELINE_REPO = os.environ.get(
     "D2C_PIPELINE_REPO", "zzgs219G/artifact-pipeline"
 )
-# 样本在消费方仓库里的路径（git 跟踪，见该仓库 git ls-files）
+PIPELINE_REF = os.environ.get("D2C_PIPELINE_REF", "main")
 PIPELINE_APK_PATH = "scripts/样本.apk"
+
+# 样本期望大小（字节），实测值。用于校验下载完整性 —— 截断的 APK 会在
+# ndk-build 之后才暴露，那时排查成本很高。
+# 实测同一 URL 三次下载中出现过一次只下到 427KB（HTTP 200 但连接 reset）。
+EXPECTED_SIZE = 4_725_310
+SIZE_TOLERANCE = 0.05          # 允许 5% 偏差（样本更新时不必改代码）
 
 
 def from_path(out):
-    """路线 0：D2C_SAMPLE_APK_PATH —— runner 上已有的文件。
-
-    大 APK 走这条：环境变量装不下 6MB 级 base64（实测 E2BIG）。
-    典型用法：前一个 step 用 actions/download-artifact 或 curl 落盘，
-    再把它指给这个变量。
-    """
+    """路线 1：runner 上已有的文件。"""
     src = os.environ.get("D2C_SAMPLE_APK_PATH", "").strip()
     if not src:
         return False
@@ -67,22 +80,93 @@ def from_path(out):
     return True
 
 
-def from_secret_b64(out):
-    """路线 1：D2C_SAMPLE_APK_B64 secret。
+def raw_url():
+    """构造样本的下载地址。
 
-    ⚠️ 环境变量上限约 2MB（内核单变量限制），6.3MB 的 base64 会 E2BIG。
-    超限时明确提示改用 D2C_SAMPLE_APK_PATH，而不是静默失败。
+    用 api.github.com 的 contents 接口（带 raw 媒体类型直接返回正文）。
+    比 raw.githubusercontent.com 更可达（实测前者在某些网络被 Connection
+    refused，后者通）。
+
+    允许 D2C_SAMPLE_URL 整体覆盖（镜像站 / 自建代理 / 仓库搬家）。
+
+    路径含中文（样本.apk），必须 percent-encode —— 不编码在某些
+    HTTP 栈上会被拒或返回 404。
     """
+    override = os.environ.get("D2C_SAMPLE_URL", "").strip()
+    if override:
+        return override
+    quoted = urllib.parse.quote(PIPELINE_APK_PATH)
+    return ("https://api.github.com/repos/%s/contents/%s?ref=%s"
+            % (PIPELINE_REPO, quoted, PIPELINE_REF))
+
+
+def from_http(out, attempts=3):
+    """路线 2：HTTP 直下（默认路线，零配置）。"""
+    url = raw_url()
+    token = os.environ.get("D2C_PIPELINE_TOKEN", "").strip()
+
+    headers = {
+        "User-Agent": "dex2c-ci/1.0",
+        # 让 contents 接口直接返回文件正文，而不是 JSON 里包 base64
+        # （base64 会多 33% 流量，4.7MB → 6.3MB）
+        "Accept": "application/vnd.github.raw",
+    }
+    if token:
+        # 只在撞限流 / 仓库转私有时需要；公开仓库匿名即可
+        headers["Authorization"] = "Bearer " + token
+
+    lo = int(EXPECTED_SIZE * (1 - SIZE_TOLERANCE))
+    hi = int(EXPECTED_SIZE * (1 + SIZE_TOLERANCE))
+
+    last_err = None
+    for i in range(1, attempts + 1):
+        try:
+            req = urllib.request.Request(url, headers=headers)
+            with urllib.request.urlopen(req, timeout=300) as resp:
+                data = resp.read()
+            if not (lo <= len(data) <= hi):
+                # 实测同一 URL 三次里有一次只下到 427KB 却返回 HTTP 200
+                print("⚠️  第 %d 次下载大小异常：%d B（期望 %d±%d%%）"
+                      % (i, len(data), EXPECTED_SIZE, SIZE_TOLERANCE * 100))
+                last_err = "size %d" % len(data)
+                continue
+            with open(out, "wb") as fp:
+                fp.write(data)
+            print("✅ 样本来自 %s（%d B）" % (url, len(data)))
+            return True
+        except urllib.error.HTTPError as e:
+            last_err = "HTTP %s" % e.code
+            print("⚠️  第 %d 次下载失败：HTTP %s" % (i, e.code))
+            if e.code == 404:
+                # 路径/分支不对，重试没意义
+                break
+        except Exception as e:
+            last_err = "%s: %s" % (type(e).__name__, e)
+            print("⚠️  第 %d 次下载失败：%s" % (i, last_err))
+
+    print("⚠️  HTTP 下载最终失败（%s）" % last_err)
+    print("   URL: %s" % url)
+    print("   排查建议：")
+    print("     · CI runner 上 raw.githubusercontent.com 通常可达；")
+    print("       本地 Termux/受限网络可能被墙（Connection refused）")
+    print("     · 用 curl -sSI 上面这个 URL 确认是否 200")
+    print("     · 仓库转私有后需设 D2C_PIPELINE_TOKEN")
+    return False
+
+
+def from_secret_b64(out):
+    """路线 3：D2C_SAMPLE_APK_B64 secret（兜底）。"""
     b64 = os.environ.get("D2C_SAMPLE_APK_B64", "").strip()
     if not b64:
         return False
     try:
         data = base64.b64decode(b64)
     except Exception as e:
-        print("⚠️  D2C_SAMPLE_APK_B64 base64 解码失败: %s" % e)
+        print("⚠️  D2C_SAMPLE_APK_B64 解码失败: %s" % e)
         return False
     if len(data) < 1024:
-        print("⚠️  D2C_SAMPLE_APK_B64 解出的内容太小（%d B），可能没设对" % len(data))
+        print("⚠️  D2C_SAMPLE_APK_B64 解出内容太小（%d B），可能没设对"
+              % len(data))
         return False
     with open(out, "wb") as fp:
         fp.write(data)
@@ -90,51 +174,8 @@ def from_secret_b64(out):
     return True
 
 
-def from_pipeline_repo(out):
-    """路线 2：从 artifact-pipeline 仓库取（样本在那边是 git 跟踪的）。"""
-    token = os.environ.get("D2C_PIPELINE_TOKEN", "").strip()
-    if not token:
-        return False
-
-    url = "https://x-access-token:%s@github.com/%s.git" % (token, PIPELINE_REPO)
-    work = os.path.join(os.path.dirname(out) or "/tmp", "d2c-pipeline-sparse")
-
-    try:
-        subprocess.run(["rm", "-rf", work], check=False)
-        # sparse checkout：只要那一个文件，不拉整个仓库历史
-        cmds = [
-            ["git", "clone", "--filter=blob:none", "--no-checkout",
-             "--depth", "1", url, work],
-            ["git", "-C", work, "sparse-checkout", "init", "--no-cone"],
-            ["git", "-C", work, "sparse-checkout", "set", PIPELINE_APK_PATH],
-            ["git", "-C", work, "checkout"],
-        ]
-        for cmd in cmds:
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
-            if r.returncode != 0:
-                # 不打印 token：git 可能把 URL 带进 stderr
-                msg = (r.stderr or "").replace(token, "***")
-                print("⚠️  取消费方样本失败（%s）: %s" % (cmd[1], msg.strip()[:200]))
-                return False
-
-        src = os.path.join(work, PIPELINE_APK_PATH)
-        if not os.path.exists(src):
-            print("⚠️  消费方仓库里没找到 %s" % PIPELINE_APK_PATH)
-            return False
-        with open(src, "rb") as fsrc, open(out, "wb") as fdst:
-            fdst.write(fsrc.read())
-        size = os.path.getsize(out)
-        print("✅ 样本来自 %s（%d B）" % (PIPELINE_REPO, size))
-        return True
-    except Exception as e:
-        print("⚠️  取消费方样本异常: %s" % type(e).__name__)
-        return False
-    finally:
-        subprocess.run(["rm", "-rf", work], check=False)
-
-
 def verify(out):
-    """粗校验：是不是一个能读的 APK（PK 头 + 含 classes.dex）。"""
+    """校验是不是能读的 APK：PK 头 + 至少一个 classes*.dex。"""
     import zipfile
 
     if not os.path.exists(out):
@@ -153,7 +194,8 @@ def verify(out):
     if not dexes:
         print("❌ APK 里没有 classes*.dex")
         return False
-    print("   dex 文件: %s" % ", ".join(sorted(dexes)[:5]))
+    print("   dex: %s" % ", ".join("%s(%d B)" % (n, z.getinfo(n).file_size)
+                                   for n in sorted(dexes)[:5]))
     return True
 
 
@@ -163,20 +205,16 @@ def main():
         return 2
     out = sys.argv[1]
 
-    if from_path(out) or from_secret_b64(out) or from_pipeline_repo(out):
+    if from_path(out) or from_http(out) or from_secret_b64(out):
         if verify(out):
             return 0
-        # 取到了但内容不对 —— 这是真失败，不该静默跳过
         print("❌ 样本内容校验失败", file=sys.stderr)
         return 1
 
-    print("⚠️  没有可用样本（既无 D2C_SAMPLE_APK_B64，也无 D2C_PIPELINE_TOKEN）")
-    print("   跳过完整构建。skeleton job 仍会用 fixture dex 验证代码生成。")
-    print("   配置方式（任选其一）：")
-    print("     · 环境变量 D2C_SAMPLE_APK_PATH = runner 上 APK 的路径（大包推荐）")
-    print("     · 仓库 secret D2C_SAMPLE_APK_B64 = base64 -w0 样本.apk（< 2MB）")
-    print("     · 仓库 secret D2C_PIPELINE_TOKEN = 有 %s 读权限的 token"
-          % PIPELINE_REPO)
+    print("⚠️  没能取到样本 APK，跳过完整构建")
+    print("   （skeleton job 仍用 fixture dex 保护代码生成，不受影响）")
+    print("   可显式指定：D2C_SAMPLE_APK_PATH / D2C_SAMPLE_APK_B64 /"
+          " D2C_PIPELINE_TOKEN（限流时）")
     return 3
 
 

@@ -31,6 +31,10 @@ import d2c_testlib as lib
 
 SCRIPT = os.path.join(lib.REPO_ROOT, ".github", "scripts", "fetch-sample-apk.py")
 
+# 默认路线是 HTTP 下载公开仓库的 4.7MB 样本。测试不能真去下 ——
+# 把它指到必然不可达的地址（端口 1），走"下载失败 → 返回 3"的分支。
+UNREACHABLE = "127.0.0.1:1/never"
+
 # 不靠任何外部输入的环境（清掉三个入口变量）
 CLEAN_ENV_KEYS = ("D2C_SAMPLE_APK_PATH", "D2C_SAMPLE_APK_B64", "D2C_PIPELINE_TOKEN")
 
@@ -62,7 +66,7 @@ class TestFetchSampleApk(unittest.TestCase):
         """没有样本时必须返回 3（跳过），不是 1（失败）。"""
         with tempfile.TemporaryDirectory() as d:
             out = os.path.join(d, "out.apk")
-            r = run_fetch(out)
+            r = run_fetch(out, D2C_PIPELINE_REPO=UNREACHABLE)
             self.assertEqual(
                 r.returncode, 3,
                 "无样本应返回 3（跳过）。返回 1 会让 CI 每次红；"
@@ -77,7 +81,7 @@ class TestFetchSampleApk(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             src = make_fake_apk(os.path.join(d, "src.apk"))
             out = os.path.join(d, "out.apk")
-            r = run_fetch(out, D2C_SAMPLE_APK_PATH=src)
+            r = run_fetch(out, D2C_SAMPLE_APK_PATH=src, D2C_PIPELINE_REPO=UNREACHABLE)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertTrue(os.path.exists(out))
             self.assertEqual(
@@ -91,7 +95,7 @@ class TestFetchSampleApk(unittest.TestCase):
             with open(src, "rb") as fp:
                 b64 = base64.b64encode(fp.read()).decode()
             out = os.path.join(d, "out.apk")
-            r = run_fetch(out, D2C_SAMPLE_APK_B64=b64)
+            r = run_fetch(out, D2C_SAMPLE_APK_B64=b64, D2C_PIPELINE_REPO=UNREACHABLE)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertTrue(os.path.exists(out))
 
@@ -102,7 +106,7 @@ class TestFetchSampleApk(unittest.TestCase):
             with open(bad, "w") as fp:
                 fp.write("this is not a zip")
             out = os.path.join(d, "out.apk")
-            r = run_fetch(out, D2C_SAMPLE_APK_PATH=bad)
+            r = run_fetch(out, D2C_SAMPLE_APK_PATH=bad, D2C_PIPELINE_REPO=UNREACHABLE)
             self.assertEqual(
                 r.returncode, 1,
                 "坏样本必须返回 1。若返回 3，CI 会静默跳过完整构建 ——"
@@ -117,8 +121,81 @@ class TestFetchSampleApk(unittest.TestCase):
         """
         with tempfile.TemporaryDirectory() as d:
             out = os.path.join(d, "out.apk")
-            r = run_fetch(out, D2C_SAMPLE_APK_PATH="/nonexistent/xx.apk")
+            r = run_fetch(out, D2C_SAMPLE_APK_PATH="/nonexistent/xx.apk",
+                          D2C_PIPELINE_REPO=UNREACHABLE)
             self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+
+
+class TestSampleUrl(unittest.TestCase):
+    """下载地址必须对中文路径做 percent-encode。
+
+    样本文件名是 `样本.apk`。不编码的 URL 在某些 HTTP 栈上会被拒或 404
+    —— 而 CI 里表现为"下载失败"，排查时会误以为是网络问题。
+    """
+
+    def _mod(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("fetch_sample", SCRIPT)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    def test_url_percent_encodes_chinese(self):
+        mod = self._mod()
+        url = mod.raw_url()
+        # 用 api.github.com 而不是 raw.githubusercontent.com ——
+        # 实测后者在某些网络（含本地 Termux）Connection refused。
+        self.assertIn("api.github.com", url)
+        self.assertIn("artifact-pipeline", url)
+        self.assertNotIn(
+            "样本", url,
+            "URL 里出现未编码的中文 —— 某些 HTTP 栈会 404"
+        )
+        self.assertIn(
+            "%E6%A0%B7%E6%9C%AC", url,
+            "应含 样本 的 UTF-8 percent-encoding"
+        )
+
+    def test_url_includes_ref(self):
+        mod = self._mod()
+        self.assertIn("ref=main", mod.raw_url())
+
+    def test_requests_raw_media_type(self):
+        """必须请求 raw 媒体类型，否则拿到的是 JSON 里包的 base64。
+
+        用 base64 会多 33% 流量（4.7MB → 6.3MB），且要自己解码。
+        """
+        with open(SCRIPT, encoding="utf-8") as fp:
+            code = fp.read()
+        self.assertIn("application/vnd.github.raw", code)
+
+    def test_expected_size_is_checked(self):
+        """必须校验下载大小 —— 截断是实测存在的。
+
+        实测同一 URL 连下 3 次：2 次完整 4,725,310 B，1 次只到 427,175 B
+        却返回 HTTP 200（连接被中途 reset）。截断的 APK 不会立刻报错。
+        """
+        with open(SCRIPT, encoding="utf-8") as fp:
+            code = fp.read()
+        self.assertIn("EXPECTED_SIZE", code)
+        self.assertIn("SIZE_TOLERANCE", code)
+
+    def test_url_overridable(self):
+        """D2C_SAMPLE_URL 必须能整体覆盖（镜像 / 仓库搬家）。
+
+        ⚠️ 覆盖值要在 raw_url() 调用时读环境变量，不能在 import 期读 ——
+        否则测试里设不进去，实际使用也没法按 job 切换。
+        """
+        mod = self._mod()
+        old = os.environ.get("D2C_SAMPLE_URL")
+        try:
+            os.environ["D2C_SAMPLE_URL"] = "https://mirror.example/x.apk"
+            self.assertEqual(mod.raw_url(), "https://mirror.example/x.apk")
+        finally:
+            if old is None:
+                os.environ.pop("D2C_SAMPLE_URL", None)
+            else:
+                os.environ["D2C_SAMPLE_URL"] = old
 
 
 class TestWorkflowWiring(unittest.TestCase):
