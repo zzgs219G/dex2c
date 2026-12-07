@@ -72,9 +72,6 @@ LOGD("0:if-nez \x76\x34\x2c\x20\x2b\x34");
 if(v2 != 0){
 goto L3;
 }
-else {
-goto L1;
-}
 L1:
 LOGD("4:neg-int \x76\x30\x2c\x20\x76\x33");
 v3 = (- v1);
@@ -177,9 +174,6 @@ LOGD("0:if-ne \x76\x32\x2c\x20\x76\x33\x2c\x20\x2b\x34");
 if(v1 != v2) {
 goto L3;
 }
-else {
-goto L1;
-}
 L1:
 v3 = 1;
 L2:
@@ -189,9 +183,6 @@ LOGD("8:if-lt \x76\x32\x2c\x20\x76\x33\x2c\x20\x2b\x34");
 if(v1 < v2) {
 goto L5;
 }
-else {
-goto L4;
-}
 L4:
 v3 = 2;
 goto L2;
@@ -199,9 +190,6 @@ L5:
 LOGD("10:if-le \x76\x32\x2c\x20\x76\x33\x2c\x20\x2b\x34");
 if(v1 <= v2) {
 goto L7;
-}
-else {
-goto L6;
 }
 L6:
 v3 = 3;
@@ -211,9 +199,6 @@ LOGD("18:if-ge \x76\x32\x2c\x20\x76\x33\x2c\x20\x2b\x34");
 if(v1 >= v2) {
 goto L9;
 }
-else {
-goto L8;
-}
 L8:
 v3 = 4;
 goto L2;
@@ -221,9 +206,6 @@ L9:
 LOGD("20:if-gt \x76\x32\x2c\x20\x76\x33\x2c\x20\x2b\x34");
 if(v1 > v2) {
 goto L11;
-}
-else {
-goto L10;
 }
 L10:
 v3 = 5;
@@ -233,9 +215,6 @@ LOGD("28:if-eqz \x76\x32\x2c\x20\x2b\x34");
 if(v1 == 0){
 goto L13;
 }
-else {
-goto L12;
-}
 L12:
 v3 = 6;
 goto L2;
@@ -243,9 +222,6 @@ L13:
 LOGD("30:if-nez \x76\x33\x2c\x20\x2b\x34");
 if(v2 != 0){
 goto L15;
-}
-else {
-goto L14;
 }
 L14:
 v3 = 7;
@@ -304,9 +280,6 @@ LOGD("4:if-lez \x76\x30\x2c\x20\x2b\x34");
 if(v3 <= 0){
 goto L3;
 }
-else {
-goto L1;
-}
 L1:
 v3 = 1;
 L2:
@@ -317,9 +290,6 @@ v3 = (v1 == v2) ? 0 : (v1 > v2) ? 1 : -1;
 LOGD("10:if-nez \x76\x30\x2c\x20\x2b\x34");
 if(v3 != 0){
 goto L5;
-}
-else {
-goto L4;
 }
 L4:
 v3 = 0;
@@ -383,9 +353,6 @@ LOGD("0:if-eqz \x76\x32\x2c\x20\x2b\x35");
 if(v1 == NULL){
 goto L2;
 }
-else {
-goto L1;
-}
 L1:
 LOGD("4:array-length \x76\x30\x2c\x20\x76\x32");
 {
@@ -398,9 +365,6 @@ D2C_CHECK_PENDING_EX;
 LOGD("6:if-nez \x76\x30\x2c\x20\x2b\x34");
 if(v2 != 0){
 goto L4;
-}
-else {
-goto L2;
 }
 L2:
 if (v3) {
@@ -488,9 +452,6 @@ L0:
 LOGD("0:if-nez \x76\x33\x2c\x20\x2b\x35");
 if(v1 != NULL){
 goto L3;
-}
-else {
-goto L1;
 }
 L1:
 LOGD("4:const-string \x76\x30\x2c\x20\x27\x6e\x75\x6c\x6c\x2d\x77\x68\x6f\x27");
@@ -1009,9 +970,6 @@ LOGD("0:if-nez \x76\x32\x2c\x20\x2b\x34");
 if(v1 != NULL){
 goto L3;
 }
-else {
-goto L1;
-}
 L1:
 v2 = -1;
 L2:
@@ -1087,9 +1045,6 @@ LOGD("2:if-eqz \x76\x35\x2c\x20\x2b\x35");
 if(v1 == NULL){
 goto L2;
 }
-else {
-goto L1;
-}
 L1:
 LOGD("6:array-length \x76\x30\x2c\x20\x76\x35");
 {
@@ -1102,9 +1057,6 @@ D2C_CHECK_PENDING_EX;
 LOGD("8:if-nez \x76\x30\x2c\x20\x2b\x34");
 if(v3 != 0){
 goto L4;
-}
-else {
-goto L2;
 }
 L2:
 v4 = v2;
@@ -1125,9 +1077,6 @@ D2C_CHECK_PENDING_EX;
 LOGD("16:if-ge \x76\x30\x2c\x20\x76\x33\x2c\x20\x2b\x38");
 if(v3 >= v5) {
 goto L7;
-}
-else {
-goto L6;
 }
 L6:
 LOGD("1a:aget \x76\x33\x2c\x20\x76\x35\x2c\x20\x76\x30");
