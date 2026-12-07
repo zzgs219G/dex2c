@@ -102,3 +102,22 @@ DX_JAR=/path/to/dx.jar ./tests/tools/gen_fixture.sh
 - **不验证重打包/签名的产物可用。**
 
 这几项只能靠真机/流水线验证。无设备时一律标"待验证"，不伪造结论。
+
+## 真机验证记录
+
+静态断言之外的真机结论，逐条记来源，不含"应该没问题"。
+
+### 2026-12-07 · arm64-v8a / Android 17（本机）
+
+样本 `com.xixin.box`（简盒 v2.1.2），规则抽 5 个纯计算类：
+`ktx/ColorKt`(14/15) · `ktx/HarmonizeKt`(6) · `ktx/HctKt`(5) ·
+`ktx/ContrastKt`(4) · `ktx/TemperatureKt`(4) —— 共 33 个方法转 native。
+
+- ✅ **启动无闪退，界面正常运行**
+- 覆盖到的路径：`libstub.so` 加载、`JNI_OnLoad` + `RegisterNatives` 注册
+  33 个方法全部成功（任一失败即崩）、抽取方法被真实调用（Material You
+  主题色计算，界面正常即说明跑过）、`D2C_RESOLVE_*` 哈希表缓存在真机无异常
+  （未触发 `D2C_USE_STL_MAP` 回退）、签名与 zipalign 均通过。
+- ⚠️ 未覆盖：`armeabi-v7a` 分支（本机只有 arm64-v8a）；构造函数抽取路径
+  （守卫跳过，未测也不该测）；`--obfuscate` 与 `--dynamic-register` 以外的
+  模式组合。
