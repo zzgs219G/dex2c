@@ -104,12 +104,26 @@ class Writer(object):
 
         self.write("\n/* %s->%s%s */\n" % (class_name, name, proto))
 
+        # 业务方法独立成段（D2C_METHOD_SECTION）。
+        #
+        # 为什么需要：之前所有函数混在 .text 里，下游 nox 的 VMP（Amice）
+        # 与段加密（so-section-lock.py）都只能处理【自定义段】，对 .text
+        # 无能为力 —— 于是抽出来的业务方法永远上不了 VMP/锁箱，
+        # 加固强度卡在这里。
+        #
+        # 段名走宏而非硬编码，两个理由：
+        #   1. 下游 nox 的段名唯一真相源是 nc_guard_layout.h（.ncx），
+        #      若这里硬编码 ".ncx" 就把 dex2c 绑死在那份契约上，
+        #      nox 改名 dex2c 必须跟着改。
+        #   2. 不想要独立段的使用方可以 -DD2C_METHOD_SECTION="" 退回
+        #      全 .text，行为与历史版本一致。
+        self.write('D2C_METHOD_SECTION ')
         if self.dynamic_register:
             self.write(get_native_type(self.irmethod.rtype) + ' ')
             self.prototype.append(get_native_type(self.irmethod.rtype) + ' ')
             self.prototype.append(jni_name)
         else:
-            self.write('extern "C" JNIEXPORT %s JNICALL\n' % get_native_type(self.irmethod.rtype))
+            self.write('JNIEXPORT %s JNICALL\n' % get_native_type(self.irmethod.rtype))
             
         self.write(jni_name)
         params = self.irmethod.params

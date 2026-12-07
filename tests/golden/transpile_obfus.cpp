@@ -1,6 +1,6 @@
 
 /* Lcom/fixture/Base;->label()Ljava/lang/String; */
-extern "C" JNIEXPORT jstring JNICALL
+D2C_METHOD_SECTION JNIEXPORT jstring JNICALL
 Java_com_fixture_Base_label__(JNIEnv *env, jobject thiz){
 jobject v0 = NULL;
 jobject v1 = NULL;
@@ -18,7 +18,7 @@ EX_UnwindBlock: return NULL;
 
 
 /* Lcom/fixture/Base;->twice(I)I */
-extern "C" JNIEXPORT jint JNICALL
+D2C_METHOD_SECTION JNIEXPORT jint JNICALL
 Java_com_fixture_Base_twice__I(JNIEnv *env, jobject thiz, jint p1){
 jint v0;
 jint v1;
@@ -32,7 +32,7 @@ EX_UnwindBlock: return (jint)0;
 
 
 /* Lcom/fixture/Base;->value()I */
-extern "C" JNIEXPORT jint JNICALL
+D2C_METHOD_SECTION JNIEXPORT jint JNICALL
 Java_com_fixture_Base_value__(JNIEnv *env, jobject thiz){
 jobject v0 = NULL;
 jint v1;
@@ -57,7 +57,7 @@ EX_UnwindBlock: return (jint)0;
 
 
 /* Lcom/fixture/Sample;->arith(II)I */
-extern "C" JNIEXPORT jint JNICALL
+D2C_METHOD_SECTION JNIEXPORT jint JNICALL
 Java_com_fixture_Sample_arith__II(JNIEnv *env, jobject thiz, jint p3, jint p4){
 jobject v0 = NULL;
 jint v1;
@@ -121,7 +121,7 @@ EX_UnwindBlock: return (jint)0;
 
 
 /* Lcom/fixture/Sample;->bitops(II)I */
-extern "C" JNIEXPORT jint JNICALL
+D2C_METHOD_SECTION JNIEXPORT jint JNICALL
 Java_com_fixture_Sample_bitops__II(JNIEnv *env, jobject thiz, jint p3, jint p4){
 jobject v0 = NULL;
 jint v1;
@@ -163,7 +163,7 @@ EX_UnwindBlock: return (jint)0;
 
 
 /* Lcom/fixture/Sample;->branches(II)I */
-extern "C" JNIEXPORT jint JNICALL
+D2C_METHOD_SECTION JNIEXPORT jint JNICALL
 Java_com_fixture_Sample_branches__II(JNIEnv *env, jobject thiz, jint p2, jint p3){
 jobject v0 = NULL;
 jint v1;
@@ -258,7 +258,7 @@ EX_UnwindBlock: return (jint)0;
 
 
 /* Lcom/fixture/Sample;->callStatic(I)I */
-extern "C" JNIEXPORT jint JNICALL
+D2C_METHOD_SECTION JNIEXPORT jint JNICALL
 Java_com_fixture_Sample_callStatic__I(JNIEnv *env, jobject thiz, jint p2){
 jobject v0 = NULL;
 jint v1;
@@ -288,7 +288,7 @@ EX_UnwindBlock: return (jint)0;
 
 
 /* Lcom/fixture/Sample;->cmp(JJ)I */
-extern "C" JNIEXPORT jint JNICALL
+D2C_METHOD_SECTION JNIEXPORT jint JNICALL
 Java_com_fixture_Sample_cmp__JJ(JNIEnv *env, jobject thiz, jlong p2, jlong p4){
 jobject v0 = NULL;
 jlong v1;
@@ -332,7 +332,7 @@ EX_UnwindBlock: return (jint)0;
 
 
 /* Lcom/fixture/Sample;->dround(D)D */
-extern "C" JNIEXPORT jdouble JNICALL
+D2C_METHOD_SECTION JNIEXPORT jdouble JNICALL
 Java_com_fixture_Sample_dround__D(JNIEnv *env, jobject thiz, jdouble p4){
 jobject v0 = NULL;
 jdouble v1;
@@ -351,7 +351,7 @@ EX_UnwindBlock: return (jdouble)0;
 
 
 /* Lcom/fixture/Sample;->f2i(F)I */
-extern "C" JNIEXPORT jint JNICALL
+D2C_METHOD_SECTION JNIEXPORT jint JNICALL
 Java_com_fixture_Sample_f2i__F(JNIEnv *env, jobject thiz, jfloat p2){
 jobject v0 = NULL;
 jfloat v1;
@@ -368,7 +368,7 @@ EX_UnwindBlock: return (jint)0;
 
 
 /* Lcom/fixture/Sample;->firstOf([Ljava/lang/Object;)Ljava/lang/Object; */
-extern "C" JNIEXPORT jobject JNICALL
+D2C_METHOD_SECTION JNIEXPORT jobject JNICALL
 Java_com_fixture_Sample_firstOf___3Ljava_lang_Object_2(JNIEnv *env, jobject thiz, jarray p2){
 jobject v0 = NULL;
 jobject v1 = NULL;
@@ -440,7 +440,7 @@ EX_UnwindBlock: return NULL;
 
 
 /* Lcom/fixture/Sample;->fops(FF)F */
-extern "C" JNIEXPORT jfloat JNICALL
+D2C_METHOD_SECTION JNIEXPORT jfloat JNICALL
 Java_com_fixture_Sample_fops__FF(JNIEnv *env, jobject thiz, jfloat p4, jfloat p5){
 jobject v0 = NULL;
 jfloat v1;
@@ -473,7 +473,7 @@ EX_UnwindBlock: return (jfloat)0;
 
 
 /* Lcom/fixture/Sample;->greet(Ljava/lang/String;)Ljava/lang/String; */
-extern "C" JNIEXPORT jstring JNICALL
+D2C_METHOD_SECTION JNIEXPORT jstring JNICALL
 Java_com_fixture_Sample_greet__Ljava_lang_String_2(JNIEnv *env, jobject thiz, jstring p3){
 jobject v0 = NULL;
 jobject v1 = NULL;
@@ -593,7 +593,7 @@ EX_UnwindBlock: return NULL;
 
 
 /* Lcom/fixture/Sample;->guarded(Ljava/lang/String;)I */
-extern "C" JNIEXPORT jint JNICALL
+D2C_METHOD_SECTION JNIEXPORT jint JNICALL
 Java_com_fixture_Sample_guarded__Ljava_lang_String_2(JNIEnv *env, jobject thiz, jstring p2){
 jobject v0 = NULL;
 jobject v1 = NULL;
@@ -655,7 +655,7 @@ EX_UnwindBlock: return (jint)0;
 
 
 /* Lcom/fixture/Sample;->isBase(Ljava/lang/Object;)Z */
-extern "C" JNIEXPORT jboolean JNICALL
+D2C_METHOD_SECTION JNIEXPORT jboolean JNICALL
 Java_com_fixture_Sample_isBase__Ljava_lang_Object_2(JNIEnv *env, jobject thiz, jobject p2){
 jobject v0 = NULL;
 jobject v1 = NULL;
@@ -679,7 +679,7 @@ EX_UnwindBlock: return (jboolean)0;
 
 
 /* Lcom/fixture/Sample;->longMath(IJ)I */
-extern "C" JNIEXPORT jint JNICALL
+D2C_METHOD_SECTION JNIEXPORT jint JNICALL
 Java_com_fixture_Sample_longMath__IJ(JNIEnv *env, jobject thiz, jint p5, jlong p6){
 jobject v0 = NULL;
 jint v1;
@@ -738,7 +738,7 @@ EX_UnwindBlock: return (jint)0;
 
 
 /* Lcom/fixture/Sample;->makeLabel(Ljava/lang/String;)Ljava/lang/String; */
-extern "C" JNIEXPORT jstring JNICALL
+D2C_METHOD_SECTION JNIEXPORT jstring JNICALL
 Java_com_fixture_Sample_makeLabel__Ljava_lang_String_2(JNIEnv *env, jobject thiz, jstring p3){
 jobject v0 = NULL;
 jobject v1 = NULL;
@@ -878,7 +878,7 @@ EX_UnwindBlock: return NULL;
 
 
 /* Lcom/fixture/Sample;->pick(I)I */
-extern "C" JNIEXPORT jint JNICALL
+D2C_METHOD_SECTION JNIEXPORT jint JNICALL
 Java_com_fixture_Sample_pick__I(JNIEnv *env, jobject thiz, jint p2){
 jobject v0 = NULL;
 jint v1;
@@ -909,7 +909,7 @@ EX_UnwindBlock: return (jint)0;
 
 
 /* Lcom/fixture/Sample;->ratio2()D */
-extern "C" JNIEXPORT jdouble JNICALL
+D2C_METHOD_SECTION JNIEXPORT jdouble JNICALL
 Java_com_fixture_Sample_ratio2__(JNIEnv *env, jobject thiz){
 jobject v0 = NULL;
 jdouble v1;
@@ -938,7 +938,7 @@ EX_UnwindBlock: return (jdouble)0;
 
 
 /* Lcom/fixture/Sample;->ratiof()F */
-extern "C" JNIEXPORT jfloat JNICALL
+D2C_METHOD_SECTION JNIEXPORT jfloat JNICALL
 Java_com_fixture_Sample_ratiof__(JNIEnv *env, jobject thiz){
 jobject v0 = NULL;
 jdouble v1;
@@ -965,7 +965,7 @@ EX_UnwindBlock: return (jfloat)0;
 
 
 /* Lcom/fixture/Sample;->shift(JI)J */
-extern "C" JNIEXPORT jlong JNICALL
+D2C_METHOD_SECTION JNIEXPORT jlong JNICALL
 Java_com_fixture_Sample_shift__JI(JNIEnv *env, jobject thiz, jlong p6, jint p8){
 jobject v0 = NULL;
 jlong v1;
@@ -994,7 +994,7 @@ EX_UnwindBlock: return (jlong)0;
 
 
 /* Lcom/fixture/Sample;->sizeOf(Ljava/util/List;)I */
-extern "C" JNIEXPORT jint JNICALL
+D2C_METHOD_SECTION JNIEXPORT jint JNICALL
 Java_com_fixture_Sample_sizeOf__Ljava_util_List_2(JNIEnv *env, jobject thiz, jobject p2){
 jobject v0 = NULL;
 jobject v1 = NULL;
@@ -1037,7 +1037,7 @@ EX_UnwindBlock: return (jint)0;
 
 
 /* Lcom/fixture/Sample;->sparse(I)I */
-extern "C" JNIEXPORT jint JNICALL
+D2C_METHOD_SECTION JNIEXPORT jint JNICALL
 Java_com_fixture_Sample_sparse__I(JNIEnv *env, jobject thiz, jint p2){
 jobject v0 = NULL;
 jint v1;
@@ -1068,7 +1068,7 @@ EX_UnwindBlock: return (jint)0;
 
 
 /* Lcom/fixture/Sample;->sum([I)I */
-extern "C" JNIEXPORT jint JNICALL
+D2C_METHOD_SECTION JNIEXPORT jint JNICALL
 Java_com_fixture_Sample_sum___3I(JNIEnv *env, jobject thiz, jarray p5){
 jobject v0 = NULL;
 jobject v1 = NULL;
@@ -1158,7 +1158,7 @@ EX_UnwindBlock: return (jint)0;
 
 
 /* Lcom/fixture/Sample;->swap(Ljava/lang/Object;)Ljava/lang/Object; */
-extern "C" JNIEXPORT jobject JNICALL
+D2C_METHOD_SECTION JNIEXPORT jobject JNICALL
 Java_com_fixture_Sample_swap__Ljava_lang_Object_2(JNIEnv *env, jobject thiz, jobject p2){
 jobject v0 = NULL;
 jobject v1 = NULL;
@@ -1202,7 +1202,7 @@ EX_UnwindBlock: return NULL;
 
 
 /* Lcom/fixture/Sample;->table()[I */
-extern "C" JNIEXPORT jarray JNICALL
+D2C_METHOD_SECTION JNIEXPORT jarray JNICALL
 Java_com_fixture_Sample_table__(JNIEnv *env, jobject thiz){
 jobject v0 = NULL;
 jint v1;
@@ -1237,7 +1237,7 @@ EX_UnwindBlock: return (jarray)0;
 
 
 /* Lcom/fixture/Sample;->tag()Ljava/lang/String; */
-extern "C" JNIEXPORT jstring JNICALL
+D2C_METHOD_SECTION JNIEXPORT jstring JNICALL
 Java_com_fixture_Sample_tag__(JNIEnv *env, jobject thiz){
 jobject v0 = NULL;
 jclass cls0 = NULL;
@@ -1263,7 +1263,7 @@ EX_UnwindBlock: return NULL;
 
 
 /* Lcom/fixture/Sample;->upLabel()Ljava/lang/String; */
-extern "C" JNIEXPORT jstring JNICALL
+D2C_METHOD_SECTION JNIEXPORT jstring JNICALL
 Java_com_fixture_Sample_upLabel__(JNIEnv *env, jobject thiz){
 jobject v0 = NULL;
 jobject v1 = NULL;
@@ -1296,7 +1296,7 @@ EX_UnwindBlock: return NULL;
 
 
 /* Lcom/fixture/Sample;->value()I */
-extern "C" JNIEXPORT jint JNICALL
+D2C_METHOD_SECTION JNIEXPORT jint JNICALL
 Java_com_fixture_Sample_value__(JNIEnv *env, jobject thiz){
 jobject v0 = NULL;
 jint v1;
