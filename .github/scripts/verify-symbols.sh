@@ -26,9 +26,21 @@ NDK="${1:?需要 NDK 目录}"
 SO="${2:?需要 so 路径}"
 MODE="${3:---dynamic}"
 
-NM="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
-[ -x "$NM" ] || NM="$NDK/toolchains/llvm/prebuilt/darwin-x86_64/bin/llvm-nm"
-[ -x "$NM" ] || { echo "❌ 找不到 llvm-nm"; exit 1; }
+# 自己在 NDK 里找工具，不拼死路径 —— prebuilt 目录名随宿主平台变
+# （linux-x86_64 / darwin-x86_64 / linux-aarch64），钉死会在换平台时失败。
+find_tool() {
+  local name="$1" cand
+  for cand in "$NDK"/toolchains/llvm/prebuilt/*/bin/"$name"; do
+    [ -x "$cand" ] && { echo "$cand"; return 0; }
+  done
+  return 1
+}
+NM="$(find_tool llvm-nm)" || {
+  echo "❌ 在 $NDK 里找不到 llvm-nm"
+  echo "   目录结构："
+  ls -d "$NDK"/toolchains/llvm/prebuilt/*/bin 2>/dev/null || echo "   （无 prebuilt 目录）"
+  exit 1
+}
 [ -f "$SO" ] || { echo "❌ 找不到 so: $SO"; exit 1; }
 
 OUT=$(mktemp)

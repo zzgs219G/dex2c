@@ -86,6 +86,10 @@ jobs:
             exit 1
           fi
           echo "ndk=$NDK" >> "$GITHUB_OUTPUT"
+          # 把 NDK 加进 PATH —— dcc.py 的 build_project() 调裸 `ndk-build`，
+          # 只设 dcc.cfg 的 ndk_dir 不够（Python 侧才会读它，且要求路径有效）。
+          # 走 GITHUB_PATH 让后续所有 step 都能找到。
+          echo "$NDK" >> "$GITHUB_PATH"
           "$NDK/ndk-build" --version | head -2
 
       # 两种注册模式都编 —— 它们的导出面完全不同，必须分别验证：
@@ -195,6 +199,8 @@ jobs:
           fi
           [ -d "$NDK" ] || { echo "❌ 没有 NDK"; exit 1; }
           echo "ndk=$NDK" >> "$GITHUB_OUTPUT"
+          # 见 skeleton job 的同名注释 —— dcc.py 调裸 `ndk-build`
+          echo "$NDK" >> "$GITHUB_PATH"
 
       # 样本 APK：消费方的 artifact-pipeline/scripts/样本.apk（公开仓库，
       # git 跟踪）。**默认 HTTP 直下，零配置** —— 不需要任何 secret。
