@@ -148,6 +148,35 @@ jobs:
         id: ndk
         run: bash .github/scripts/locate-ndk.sh
 
+      # 样本 APK：消费方的 artifact-pipeline/scripts/样本.apk（公开仓库，
+      # git 跟踪）。默认 HTTP 直下，零配置 —— 不需要任何 secret。
+      #
+      # ⚠️ 退出码语义：0=取到，3=没有样本（跳过，不算失败），其它=真失败。
+      # 用 3 而不是直接 0，是为了区分"没配"和"配了但取坏了"。
+      - name: Fetch sample APK
+        id: sample
+        env:
+          D2C_SAMPLE_APK_PATH: ${{ vars.D2C_SAMPLE_APK_PATH }}
+          D2C_SAMPLE_APK_B64: ${{ secrets.D2C_SAMPLE_APK_B64 }}
+          D2C_PIPELINE_TOKEN: ${{ secrets.D2C_PIPELINE_TOKEN }}
+        run: |
+          set +e
+          python3 .github/scripts/fetch-sample-apk.py /tmp/in.apk
+          rc=$?
+          set -e
+          case "$rc" in
+            0) echo "have=1" >> "$GITHUB_OUTPUT" ;;
+            3) echo "have=0" >> "$GITHUB_OUTPUT"
+               echo "::warning::没有可用样本 APK，跳过完整构建（skeleton 不受影响）" ;;
+            *) echo "::error::取样本失败（rc=$rc）"; exit 1 ;;
+          esac
+
+      - name: Show sample info
+        if: steps.sample.outputs.have == '1'
+        run: |
+          echo "=== 样本信息 ==="
+          unzip -l /tmp/in.apk | tail -3
+
       - name: Point dcc.cfg at runner NDK
         if: steps.sample.outputs.have == '1'
         run: python3 .github/scripts/patch-dcc-cfg.py "${{ steps.ndk.outputs.ndk }}"

@@ -219,20 +219,58 @@ class TestNdkVersionPinned(unittest.TestCase):
     """
 
     def test_uses_pinned_r29_not_latest(self):
-        path = os.path.join(lib.REPO_ROOT, ".github", "workflows", "build.yml")
-        with open(path, encoding="utf-8") as fp:
-            lines = fp.read().splitlines()
-
-        # 只查代码行，跳过 YAML 注释（注释里会引用该变量作为反例）
-        code = "\n".join(
-            l for l in lines if not l.lstrip().startswith("#")
-        )
+        """NDK 版本固定在 locate-ndk.sh 里（2026-12 从 workflow 抽出）。"""
+        wf = os.path.join(lib.REPO_ROOT, ".github", "workflows", "build.yml")
+        with open(wf, encoding="utf-8") as fp:
+            code = "\n".join(
+                l for l in fp.read().splitlines()
+                if not l.lstrip().startswith("#")
+            )
+        # workflow 只调用脚本，不该自己拼 NDK 路径
+        self.assertIn("locate-ndk.sh", code, "workflow 应调用 locate-ndk.sh")
         self.assertNotIn(
             "ANDROID_NDK_LATEST_HOME", code,
             "不能用 ANDROID_NDK_LATEST_HOME（指向 r30，与消费方的 r29 不一致）"
         )
-        self.assertIn("29.0.14206865", code,
-                      "应固定 NDK r29（29.0.14206865），与消费方一致")
+
+        script = os.path.join(lib.REPO_ROOT, ".github", "scripts",
+                              "locate-ndk.sh")
+        with open(script, encoding="utf-8") as fp:
+            body = fp.read()
+        self.assertIn("29.0.14206865", body,
+                      "locate-ndk.sh 应优先 r29（29.0.14206865），与消费方一致")
+
+
+class TestStepIdIntegrity(unittest.TestCase):
+    """workflow 里引用的每个 step id 都必须真实定义。
+
+    ## 为什么
+
+    2026-12 我替换 `Locate NDK` 步骤时，误删了 full job 的
+    `Fetch sample APK`（id: sample）。后果不是报错，而是：
+
+      · `if: steps.sample.outputs.have == '1'` 面对不存在的 step
+        → 条件恒假 → 后续 Transpile / Verify / Upload **全部静默跳过**
+      · job 显示"成功"，但根本没出包
+
+    比报错更难发现的失败。
+    """
+
+    def test_all_referenced_step_ids_exist(self):
+        import re
+        path = os.path.join(lib.REPO_ROOT, ".github", "workflows", "build.yml")
+        with open(path, encoding="utf-8") as fp:
+            content = fp.read()
+
+        defined = set(re.findall(r"^\s+id:\s*(\S+)", content, re.M))
+        referenced = set(re.findall(r"steps\.(\w+)\.outputs", content))
+        missing = referenced - defined
+        self.assertEqual(
+            missing, set(),
+            "workflow 引用了不存在的 step id：%s\n"
+            "这些 if 条件会恒假，后续步骤静默跳过、job 却显示成功。"
+            % sorted(missing)
+        )
 
 
 class TestWorkflowWiring(unittest.TestCase):
