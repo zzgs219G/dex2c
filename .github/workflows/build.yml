@@ -90,6 +90,19 @@ jobs:
           # 只设 dcc.cfg 的 ndk_dir 不够（Python 侧才会读它，且要求路径有效）。
           # 走 GITHUB_PATH 让后续所有 step 都能找到。
           echo "$NDK" >> "$GITHUB_PATH"
+
+          # zipalign 在 build-tools 下，runner 上不在 PATH。
+          # dcc.py 的 find_zipalign() 会先 which()，找不到就回退自带的
+          # aarch64 静态版 —— 但 CI 是 x86_64，回退会 Exec format error。
+          # 所以这里把最新的 build-tools 加进 PATH。
+          BT="$(ls -d "$ANDROID_SDK_ROOT"/build-tools/* 2>/dev/null | sort -V | tail -1)"
+          if [ -n "$BT" ] && [ -x "$BT/zipalign" ]; then
+            echo "$BT" >> "$GITHUB_PATH"
+            echo "build-tools: $BT ($("$BT/zipalign" 2>&1 | head -1))"
+          else
+            echo "::warning::build-tools 里没有 zipalign（$ANDROID_SDK_ROOT/build-tools）"
+          fi
+
           "$NDK/ndk-build" --version | head -2
 
       # 两种注册模式都编 —— 它们的导出面完全不同，必须分别验证：
@@ -201,6 +214,15 @@ jobs:
           echo "ndk=$NDK" >> "$GITHUB_OUTPUT"
           # 见 skeleton job 的同名注释 —— dcc.py 调裸 `ndk-build`
           echo "$NDK" >> "$GITHUB_PATH"
+
+          # zipalign 在 build-tools 下（见 skeleton job 的注释）
+          BT="$(ls -d "$ANDROID_SDK_ROOT"/build-tools/* 2>/dev/null | sort -V | tail -1)"
+          if [ -n "$BT" ] && [ -x "$BT/zipalign" ]; then
+            echo "$BT" >> "$GITHUB_PATH"
+            echo "build-tools: $BT"
+          else
+            echo "::warning::build-tools 里没有 zipalign"
+          fi
 
       # 样本 APK：消费方的 artifact-pipeline/scripts/样本.apk（公开仓库，
       # git 跟踪）。**默认 HTTP 直下，零配置** —— 不需要任何 secret。
