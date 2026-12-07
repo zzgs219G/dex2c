@@ -1054,6 +1054,7 @@ def dcc_main(
     enable_ollvm=False,
     ollvm_flags="",
     obfuscate_strings=False,
+    precompiled=None,
 ):
     if not path.exists(apkfile):
         Logger.error("Input apk file %s does not exist", apkfile)
@@ -1101,10 +1102,19 @@ def dcc_main(
         adjust_application_mk(apkfile, project_dir)
 
     # Convert dex to cpp
-    compiled_methods, method_prototypes, errors = compile_dex(
-        apkfile, filtercfg, obfus, dynamic_register, allow_global,
-        obfuscate_strings=obfuscate_strings,
-    )
+    #
+    # precompiled: 复用已转译的结果（三元组 compiled, protos, errors）。
+    # 只给计时工具/测试用 —— 让它们能单独测量"转译"这一段，
+    # 再让 dcc_main 走完整流程而不重复转译。
+    # ⚠️ 传了 precompiled 时调用方必须自己先跑过 compile_dex 并
+    #    调 strings.reset()/enable() —— 否则字符串池状态不对。
+    if precompiled is not None:
+        compiled_methods, method_prototypes, errors = precompiled
+    else:
+        compiled_methods, method_prototypes, errors = compile_dex(
+            apkfile, filtercfg, obfus, dynamic_register, allow_global,
+            obfuscate_strings=obfuscate_strings,
+        )
 
     if errors:
         Logger.warning("================================")

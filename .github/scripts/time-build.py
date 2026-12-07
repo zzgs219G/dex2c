@@ -118,66 +118,64 @@ def main():
         print("❌ 没抽到方法", file=sys.stderr)
         return 1
 
-    # ── 阶段 3: 生成工程文件 ─────────────────────────────────────
+    # ── 阶段 3+: 交给 dcc_main 跑完整流程 ─────────────────────────
+    #
+    # ⚠️ 不自己拼"生成工程 → ndk-build → 回编 → 签名"这条链。
+    # dcc_main 里还有加载器注入、manifest 改写、smali 复制等步骤，
+    # 漏掉任何一步都会产出起不来的包（so 从未被 loadLibrary）。
+    # 计时工具不该和生产路径走两套流程 —— 那样测出来的也不是真实耗时。
+    #
+    # 代价：dcc_main 内部不再细分阶段。但 Python 层的细分已经在上面
+    # 测到了（读 dex / 转译 / 生成工程），剩下的整块就是"编译+回编+签名"，
+    # 对"要不要优化 ndk-build"这个判断已经够用。
+    # ⚠️ .tmp 目录必须自己建：create_tmp_directory() 是 dcc.py 的
+    # __main__ 分支里调的，直接 import dcc_main 不会执行到那里。
+    # 不建的话 adjust_application_mk 会 FileNotFoundError。
+    dcc.create_tmp_directory()
+
     import shutil
     import tempfile
     proj = tempfile.mkdtemp(prefix="d2c-time-")
     shutil.rmtree(proj)
     shutil.copytree(os.path.join(REPO, "project"), proj)
-    dcc.write_compiled_methods(proj, compiled)
-    if not args.static:
-        dcc.write_dynamic_register(proj, compiled, protos)
-    else:
-        dcc.write_dummy_dynamic_register(proj)
-    if args.string_table:
-        dcc.write_string_table(proj)
-    t.mark("生成工程文件（%d 个 cpp）" % len(
-        [n for n in os.listdir(os.path.join(proj, "jni", "nc"))
-         if n.endswith(".cpp")]
-    ))
 
-    # ── 阶段 4: ndk-build ────────────────────────────────────────
-    ndk = os.environ.get("ANDROID_NDK_LATEST_HOME") or os.environ.get("ANDROID_NDK_HOME")
-    if not ndk:
-        print("⚠️  没有 NDK 环境变量，跳过编译阶段计时", file=sys.stderr)
-    else:
-        log = "/tmp/time-build-ndk.log"
-        with open(log, "w") as fp:
-            r = subprocess.run(
-                [os.path.join(ndk, "ndk-build"), "-C", proj,
-                 "-j%d" % (os.cpu_count() or 2)],
-                stdout=fp, stderr=subprocess.STDOUT,
-            )
-        t.mark("ndk-build（rc=%d）" % r.returncode)
-        if r.returncode != 0:
-            print("❌ ndk-build 失败，最后 40 行：", file=sys.stderr)
-            with open(log) as fp:
-                print("".join(fp.readlines()[-40:]), file=sys.stderr)
-            return 1
+    rc = 0
+    try:
+        dcc.dcc_main(
+            args.inp,
+            False,                    # obfus
+            args.filter,
+            "amimo.dcc.DccApplication",
+            args.out,
+            proj,
+            do_compile=True,
+            source_archive="",
+            dynamic_register=not args.static,
+            disable_signing=False,
+            allow_global=True,
+            enable_ollvm=False,
+            ollvm_flags="",
+            obfuscate_strings=args.string_table,
+            # 复用上面已经跑过的转译结果，避免 dcc_main 内部再转一遍
+            # （否则"转译"这段会被计两次，耗时构成失真）
+            precompiled=(compiled, protos, errors),
+        )
+    except Exception as e:
+        print("❌ dcc_main 失败: %s: %s" % (type(e).__name__, e), file=sys.stderr)
+        rc = 1
+    t.mark("完整构建（ndk-build + 回编 + 对齐 + 签名）")
 
-        # ── 阶段 5: 回编 APK ─────────────────────────────────────
-        decompiled = dcc.ApkEditor.decompile(args.inp)
-        t.mark("APK 解包（apkeditor decompile）")
+    # 清理 .tmp（dcc.py 的 __main__ 里 finally 会做）
+    try:
+        dcc.clean_tmp_directory()
+    except Exception:
+        pass
 
-        dcc.native_compiled_dexes(decompiled, compiled)
-        dcc.copy_compiled_libs(proj, decompiled)
-        t.mark("改写 dex + 放入 so")
-
-        # 加载器注入与 dcc_main 一致
-        unsigned = dcc.ApkEditor.compile(decompiled)
-        t.mark("回编 APK（apkeditor compile）")
-
-        # ── 阶段 6: 对齐 + 签名 ─────────────────────────────────
-        dcc.zipalign(unsigned, args.out)
-        t.mark("zipalign")
-
-        dcc.sign(args.out, args.out)
-        t.mark("签名")
     t.report()
 
-    if os.path.exists(args.out):
+    if rc == 0 and os.path.exists(args.out):
         print("产物: %s（%d B）" % (args.out, os.path.getsize(args.out)))
-    return 0
+    return rc
 
 
 if __name__ == "__main__":
