@@ -191,5 +191,95 @@ class TestStringTableReset(unittest.TestCase):
         self.assertEqual(b, "d2c_str(0)", "重置后索引应从 0 开始")
 
 
+class TestStringTableBufferSafety(unittest.TestCase):
+    """d2c_str 的缓冲语义 —— v1.0.4 首版真机事故的回归。
+
+    事故：生成的代码里同一行有多个调用
+
+        D2C_RESOLVE_METHOD(clz, mid, d2c_str(5), d2c_str(6), d2c_str(7))
+
+    而 d2c_str 当时返回**同一块 thread_local 缓冲**的指针。C++ 实参求值
+    顺序不定，但三个指针最终都指向同一块内存 —— 三次解密互相覆盖，
+    三个参数拿到的是**最后一个**字符串。于是 FindClass 收到垃圾类名：
+
+        java.lang.ClassNotFoundException: Ll.l֨ۧ۟;
+            at com.materialkolor.ktx.HctKt.toHct-8_81llA(Native Method)
+
+    → 启动白屏。修法是环形槽位（连续 N 次调用各用各的槽）。
+    """
+
+    def _table_cpp(self):
+        dcc = lib.load_dcc()
+        from dex2c import strings
+
+        strings.reset()
+        strings.enable(True)
+        try:
+            strings.ref("com/a/A")
+            cpp, _h = strings.dump_table()
+        finally:
+            strings.reset()
+        return cpp
+
+    def test_not_single_shared_buffer(self):
+        """不能只声明一块缓冲。"""
+        cpp = self._table_cpp()
+        # 反面：static thread_local char buf[1024];
+        self.assertNotIn(
+            "static thread_local char buf[1024];", cpp,
+            "d2c_str 只分配了一块缓冲 —— 同一行的多个调用会互相覆盖，"
+            "导致 FindClass 收到垃圾类名（v1.0.4 首版白屏事故）"
+        )
+
+    def test_uses_ring_of_slots(self):
+        """必须是多槽位 + 轮转。"""
+        cpp = self._table_cpp()
+        self.assertIn("bufs[8][1024]", cpp, "应使用 8 个槽位的环形缓冲")
+        self.assertIn("slot = (slot + 1)", cpp, "应有槽位轮转逻辑")
+
+    def test_slot_advances_per_call(self):
+        """槽位必须在每次调用时前进，否则等于单缓冲。"""
+        cpp = self._table_cpp()
+        # 取出函数体，确认 slot 的自增在 return 之前
+        start = cpp.index("d2c_str(unsigned idx) {")
+        end = cpp.index("return buf;", start)
+        body = cpp[start:end]
+        self.assertIn("slot = (slot + 1)", body,
+                      "槽位自增必须发生在返回之前")
+
+
+class TestStringTableOrdering(unittest.TestCase):
+    """表必须在所有 intern 之后生成 —— 第二个真机事故的回归。
+
+    事故：write_string_table 曾在 write_dynamic_register **之前**调用。
+    后者也会往池里 intern 字符串（FindClass 类名、注册表方法名/签名），
+    于是生成的表只有 116 条，而 DynamicRegister.cpp 里用到了索引 133
+    → 越界读 d2c_off[]，真机崩溃。
+    """
+
+    def test_table_generated_after_dynamic_register(self):
+        import inspect
+
+        dcc = lib.load_dcc()
+        src = inspect.getsource(dcc.dcc_main)
+
+        i_reg = src.find("write_dynamic_register(")
+        i_dummy = src.find("write_dummy_dynamic_register(")
+        i_table = src.find("write_string_table(")
+
+        self.assertGreater(i_table, 0, "dcc_main 里应调用 write_string_table")
+        self.assertGreater(i_reg, 0)
+        self.assertGreater(i_dummy, 0)
+
+        # 取实际执行顺序上较早的那个注册函数
+        i_register = min(x for x in (i_reg, i_dummy) if x > 0)
+        self.assertGreater(
+            i_table, i_register,
+            "write_string_table 必须在 write_dynamic_register 之后 —— "
+            "注册表也会往字符串池里加条目，过早落盘会让表条目数少于"
+            "注册表引用的最大索引，运行期越界读 d2c_off[]"
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1077,12 +1077,6 @@ def dcc_main(
 
     write_compiled_methods(project_dir, compiled_methods)
 
-    # 基础设施字符串密文化：把已收集的类名/方法名/签名落成密文表。
-    # 必须在 write_compiled_methods 之后（那时池才收集完整），
-    # 又必须在 write_dynamic_register 之前（那边的 FindClass 也要查表）。
-    if obfuscate_strings:
-        write_string_table(project_dir)
-
     # DynamicRegister.cpp must be generated in BOTH modes: Dex2C.cpp's
     # JNI_OnLoad unconditionally calls dynamic_register_compile_methods(),
     # so any consumer that links jni/nc needs the definition to exist —
@@ -1093,6 +1087,15 @@ def dcc_main(
         write_dynamic_register(project_dir, compiled_methods, method_prototypes)
     else:
         write_dummy_dynamic_register(project_dir)
+
+    # 基础设施字符串密文化：落成密文表。
+    #
+    # ⚠️ 必须在 write_dynamic_register **之后** —— 那个函数也会往池里
+    # intern 字符串（FindClass 的类名、注册表的方法名/签名）。早先放在
+    # 它前面，生成的表只有 116 条而 DynamicRegister.cpp 里用到了索引 133
+    # → 越界读 d2c_off[]，真机崩溃。
+    if obfuscate_strings:
+        write_string_table(project_dir)
 
     if not do_compile:
         # --no-build = transpile + archive, nothing else. Return before the
