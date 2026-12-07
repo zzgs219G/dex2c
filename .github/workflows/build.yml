@@ -205,6 +205,23 @@ jobs:
       # ⚠️ extra_args 必须走 env 传，不能直接插进 run: ——
       # workflow_dispatch 的 text 输入是任意字符串，直接插进 shell 就是命令注入面。
       # 走 env + 按空格切分成数组，只当作 dcc.py 的参数。
+      # 分阶段计时：先跑一遍带计时的完整构建，把耗时构成打进日志。
+      # 单独一步而不是塞进下面的 dcc.py 调用 —— 后者是"生产路径"，
+      # 不该为了计时改变调用方式。
+      - name: Build with per-phase timing
+        if: steps.sample.outputs.have == '1'
+        env:
+          D2C_STRTABLE: ${{ inputs.string_table }}
+        run: |
+          set -o pipefail
+          ARGS=()
+          if [ "${{ inputs.dynamic_register }}" != "true" ]; then ARGS+=("--static"); fi
+          if [ "$D2C_STRTABLE" = "true" ]; then ARGS+=("--string-table"); fi
+          python3 .github/scripts/time-build.py \
+            --in /tmp/in.apk --out /tmp/timed.apk \
+            --filter /tmp/filter.txt \
+            "${ARGS[@]}" 2>&1 | tail -40
+
       - name: Transpile + build + sign
         if: steps.sample.outputs.have == '1'
         env:
