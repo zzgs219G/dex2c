@@ -1,0 +1,173 @@
+name: Build
+
+# 云端真编。本地 Termux 编一次要几分钟且吃满 CPU，不适合反复迭代。
+#
+# 与 tests.yml 的分工：
+#   tests.yml  → 纯 Python 回归（golden/契约/文档），秒级，每次 push 都跑
+#   build.yml  → 真编 so + 出可安装 APK，分钟级，按需或 tag 时跑
+#
+# ⚠️ 本文件里所有 `run:` 下的 heredoc 必须以 `<<'PY'` 开头且**内容顶格**
+#    （YAML 的 block scalar 会保留行首空格，缩进过的 Python 会 IndentationError）。
+#    下面的脚本都抽成了独立文件（.github/scripts/*.py）绕开这个坑。
+
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths:
+      - 'project/**'          # JNI 运行期改动必须真编验证
+      - 'dex2c/writer.py'     # 生成代码变了
+      - 'dex2c/strings.py'
+      - 'dex2c/compiler.py'
+      - '.github/workflows/build.yml'
+      - '.github/scripts/**'
+  workflow_dispatch:
+    inputs:
+      full_build:
+        description: '完整构建：转译真实 APK 并出可安装 APK（需 secret D2C_SAMPLE_APK_B64）'
+        type: boolean
+        default: true
+      extra_args:
+        description: '额外参数'
+        type: string
+        default: '--string-table'
+
+jobs:
+  # ── Job 1: JNI 运行期骨架能编吗（用 fixture dex，快，无需外部 APK）──────
+  skeleton:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Python deps
+        run: pip3 install -r requirements.txt
+
+      # NDK 直接从 runner 预装的 Android SDK 取，省掉下载 1GB tarball。
+      - name: Locate NDK
+        id: ndk
+        run: |
+          NDK="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          if [ -z "$NDK" ] || [ ! -d "$NDK" ]; then
+            echo "❌ runner 上没有 NDK" >&2
+            ls -d /usr/local/lib/android/sdk/ndk/* 2>/dev/null >&2 || echo "   无可用 NDK" >&2
+            exit 1
+          fi
+          echo "ndk=$NDK" >> "$GITHUB_OUTPUT"
+          "$NDK/ndk-build" --version | head -2
+
+      # 两种注册模式都编 —— 它们的导出面完全不同，必须分别验证：
+      #   动态：业务方法名不导出（防逆向者看 .dynsym）
+      #   静态：业务方法名导出（这是唯一能上 VMP 的模式）
+      - name: Build dynamic-register variant
+        run: |
+          set -o pipefail
+          python3 .github/scripts/gen_project.py /tmp/proj-dyn
+          "${{ steps.ndk.outputs.ndk }}/ndk-build" -C /tmp/proj-dyn -j"$(nproc)" 2>&1 | tail -20
+          ls -l /tmp/proj-dyn/libs/*/libstub.so
+
+      - name: Build static-register variant
+        run: |
+          set -o pipefail
+          python3 .github/scripts/gen_project.py /tmp/proj-static --static
+          "${{ steps.ndk.outputs.ndk }}/ndk-build" -C /tmp/proj-static -j"$(nproc)" 2>&1 | tail -20
+          ls -l /tmp/proj-static/libs/*/libstub.so
+
+      - name: Verify exported symbols (dynamic)
+        run: bash .github/scripts/verify-symbols.sh \
+               "${{ steps.ndk.outputs.ndk }}" /tmp/proj-dyn/libs/arm64-v8a/libstub.so --dynamic
+
+      - name: Verify exported symbols (static)
+        run: bash .github/scripts/verify-symbols.sh \
+               "${{ steps.ndk.outputs.ndk }}" /tmp/proj-static/libs/arm64-v8a/libstub.so --static
+
+      - name: Verify .ncc section
+        run: |
+          bash .github/scripts/verify-section.sh \
+               "${{ steps.ndk.outputs.ndk }}" /tmp/proj-dyn/libs/arm64-v8a/libstub.so
+          bash .github/scripts/verify-section.sh \
+               "${{ steps.ndk.outputs.ndk }}" /tmp/proj-static/libs/arm64-v8a/libstub.so
+
+      - name: Upload skeleton so
+        uses: actions/upload-artifact@v4
+        with:
+          name: skeleton-so
+          path: |
+            /tmp/proj-dyn/libs/
+            /tmp/proj-static/libs/
+          retention-days: 7
+
+  # ── Job 2: 转译真实 APK 并出可安装 APK ────────────────────────────────
+  full:
+    if: github.event_name == 'workflow_dispatch' && inputs.full_build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Python deps
+        run: pip3 install -r requirements.txt
+
+      - name: Locate NDK
+        id: ndk
+        run: |
+          NDK="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          [ -d "$NDK" ] || { echo "❌ 没有 NDK"; exit 1; }
+          echo "ndk=$NDK" >> "$GITHUB_OUTPUT"
+
+      - name: Point dcc.cfg at runner NDK
+        run: python3 .github/scripts/patch-dcc-cfg.py "${{ steps.ndk.outputs.ndk }}"
+
+      - name: Write filter
+        run: python3 .github/scripts/write-filter.py /tmp/filter.txt
+
+      # APK 是被 .gitignore 忽略的（*.apk），不能入库。
+      # 用 secret 传：base64 编码后存 D2C_SAMPLE_APK_B64。
+      - name: Prepare sample APK
+        env:
+          D2C_SAMPLE_APK_B64: ${{ secrets.D2C_SAMPLE_APK_B64 }}
+        run: |
+          if [ -z "${D2C_SAMPLE_APK_B64:-}" ]; then
+            echo "::warning::未设置 secret D2C_SAMPLE_APK_B64，跳过完整构建"
+            echo "SKIP=1" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          echo "$D2C_SAMPLE_APK_B64" | base64 -d > /tmp/in.apk
+          echo "✅ 样本 APK: $(stat -c%s /tmp/in.apk) B"
+
+      - name: Transpile + build + sign
+        if: env.SKIP != '1'
+        run: |
+          set -o pipefail
+          python3 dcc.py -i /tmp/in.apk -o /tmp/out.apk \
+            --filter /tmp/filter.txt \
+            ${{ inputs.extra_args }} 2>&1 | tail -40
+          ls -lh /tmp/out.apk
+
+      - name: Verify output APK
+        if: env.SKIP != '1'
+        run: python3 .github/scripts/verify-apk.py /tmp/out.apk
+
+      - name: Upload APK
+        if: env.SKIP != '1'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dex2c-out
+          path: /tmp/out.apk
+          retention-days: 7

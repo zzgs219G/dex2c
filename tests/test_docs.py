@@ -104,7 +104,7 @@ class TestRequiredDocs(unittest.TestCase):
         "报错速查.md": "排障第一手材料",
         "维护路线图.md": "改代码的优先级与纪律",
         "dex2c分发包与体积.md": "体积与分发包",
-        "d2c对比与构造函数闪退分析.md": "构造函数禁区的论证",
+        "构造函数为何不能抽取.md": "构造函数禁区的论证",
     }
 
     def test_required_docs_present(self):

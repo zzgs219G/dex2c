@@ -8,8 +8,8 @@
 只是指定方法的实现体不在了。
 
 血缘：`amimo/dcc`（2019）→ `codehasan/dex2c`（上游）→ 本 fork。
-引擎四个核心文件与 `Kirlif/d2c` 逐字节一致 —— 所以「改引擎」实际是在改
-2019 年的代码。
+引擎四个核心文件自 2019 年起几乎没有变动 —— 所以「改引擎」实际是在改
+七年前的代码。
 
 ---
 
@@ -24,7 +24,7 @@
 | **查某个决定为什么这么做** | [`docs/变更历史.md`](docs/变更历史.md)（grep，别通读） |
 | **发版**（打 tag、CI、换分发包） | [`docs/维护路线图.md`](docs/维护路线图.md) §发布纪律 |
 | **体积/分发包相关** | [`docs/dex2c分发包与体积.md`](docs/dex2c分发包与体积.md) |
-| **构造函数为什么不能抽** | [`docs/d2c对比与构造函数闪退分析.md`](docs/d2c对比与构造函数闪退分析.md) |
+| **构造函数为什么不能抽** | [`docs/构造函数为何不能抽取.md`](docs/构造函数为何不能抽取.md) |
 
 ---
 
@@ -195,5 +195,4 @@ Apache-2.0（继承上游）。详见 [LICENSE](LICENSE)。
 
 - [`amimo/dcc`](https://github.com/amimo/dcc) — 原始设计（2019）
 - [`codehasan/dex2c`](https://github.com/codehasan/dex2c) — 上游
-- [`Kirlif/d2c`](https://github.com/Kirlif/d2c) — 同宗分支，对比见 `docs/`
 - APKEditor / apksigner / androguard
