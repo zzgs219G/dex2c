@@ -191,6 +191,69 @@ class TestStringTableReset(unittest.TestCase):
         self.assertEqual(b, "d2c_str(0)", "重置后索引应从 0 开始")
 
 
+class TestDynamicRegisterExternC(unittest.TestCase):
+    """DynamicRegister.cpp 的 extern 声明必须是 extern "C"。
+
+    ## 事故（云端 CI 首次真编抓到的）
+
+        ld.lld: error: undefined symbol:
+          Java_com_fixture_Sample_ratiof__(_JNIEnv*, _jobject*)
+        >>> referenced by DynamicRegister.cpp
+
+    参数类型显示成 `_JNIEnv*`（C++ mangled）说明链接器在找 C++ 符号，
+    而函数定义是 C 链接 —— 两边对不上。
+
+    ## 根因
+
+    函数的【定义】带 D2C_METHOD_SECTION：
+        extern "C" __attribute__((section(".ncc")))
+    即 C 链接。声明若写裸 `extern xx(...)`，在 C++ 里是 C++ 链接。
+
+    这个 bug 是加 .ncc 段时引入的：加段属性**之前**函数定义没有
+    extern "C"，两边都是 C++ 链接，恰好对得上。加段时补了定义的
+    extern "C" 却漏了声明。
+
+    ## 为什么本地没发现
+
+    本地只编过静态注册模式（不生成这张表）。云端 build.yml 编了
+    动态注册变体才炸出来 —— 这就是"本地绿 ≠ CI 绿"。
+    """
+
+    def test_extern_declarations_are_extern_c(self):
+        dcc = lib.load_dcc()
+
+        import os
+        import tempfile
+        proj = tempfile.mkdtemp(prefix="d2c-extc-")
+        try:
+            dcc.create_tmp_directory()
+            import shutil
+            shutil.rmtree(proj)
+            shutil.copytree(os.path.join(lib.REPO_ROOT, "project"), proj)
+
+            compiled, protos, _e = lib.compile_fixture()
+            dcc.write_compiled_methods(proj, compiled)
+            dcc.write_dynamic_register(proj, compiled, protos)
+
+            path = os.path.join(proj, "jni", "nc", "DynamicRegister.cpp")
+            with open(path, encoding="utf-8") as fp:
+                lines = fp.read().splitlines()
+
+            externs = [l for l in lines if l.startswith("extern ")]
+            self.assertGreater(len(externs), 0, "没找到 extern 声明")
+            bad = [l for l in externs if not l.startswith('extern "C" ')]
+            self.assertEqual(
+                bad, [],
+                "DynamicRegister.cpp 里有裸 extern（C++ 链接）。\n"
+                "函数定义带 D2C_METHOD_SECTION → extern \"C\"，"
+                "声明不匹配会链接期 undefined symbol：\n"
+                "  " + "\n  ".join(bad[:3])
+            )
+        finally:
+            import shutil
+            shutil.rmtree(proj, ignore_errors=True)
+
+
 class TestStringTableBufferSafety(unittest.TestCase):
     """d2c_str 的缓冲语义 —— v1.0.4 首版真机事故的回归。
 

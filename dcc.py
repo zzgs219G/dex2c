@@ -1005,7 +1005,20 @@ def write_dynamic_register(project_dir, compiled_methods, method_prototypes):
     export_block_template += "env->DeleteLocalRef(clazz);\n"
     for index, class_path in enumerate(sorted(export_list.keys())):
         methods = export_list[class_path]
-        extern_block.append("\n".join(["extern %s;" % method[3] for method in methods]))
+        # ⚠️ 必须是 extern "C"，不是裸 extern。
+        #
+        # 函数的【定义】带 D2C_METHOD_SECTION，而该宏展开为
+        #   extern "C" __attribute__((section(".ncc")))
+        # 即 C 链接。声明若写裸 `extern xx(...)`，在 C++ 里是 C++ 链接
+        # → 两边符号名不同 → 链接期 undefined symbol。
+        #
+        # 这个 bug 是加 .ncc 段时引入的：加段属性之前函数定义没有
+        # extern "C"，两边都是 C++ 链接，恰好对得上。
+        # 本地 Termux 的 NDK r29 恰好在别的路径上没暴露（静态注册模式
+        # 不生成这张表），云端 r30 编动态注册变体时立刻炸出来。
+        extern_block.append(
+            "\n".join(['extern "C" %s;' % method[3] for method in methods])
+        )
 
         export_methods = ",\n".join(
             [
