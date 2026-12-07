@@ -16,7 +16,6 @@
 # limitations under the License.
 
 import logging
-from builtins import object
 from typing import List, Set
 from dex2c import util
 

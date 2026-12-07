@@ -15,8 +15,6 @@
 # limitations under the License.
 
 import logging
-from builtins import object
-from builtins import range
 
 from dex2c import util
 from dex2c.instruction import (

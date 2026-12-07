@@ -16,9 +16,6 @@
 # limitations under the License.
 
 import logging
-from builtins import object
-from builtins import range
-from builtins import zip
 from struct import unpack
 
 from dex2c import util

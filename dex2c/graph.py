@@ -1,6 +1,4 @@
-from __future__ import division
 
-from builtins import range
 #
 # Copyright (c) 2012 Geoffroy Gueguen <geoffroy.gueguen@gmail.com>
 # All Rights Reserved.
@@ -16,7 +14,6 @@ from builtins import range
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-from builtins import str
 from collections import defaultdict
 
 from dex2c.basic_blocks import (IrBasicBlock, LandingPad)
@@ -171,7 +168,16 @@ class Graph(object):
             yield node
 
     def draw(self, name, dname, draw_branches=True):
-        from pydot import Dot, Edge,Node
+        # pydot 只用于 DEBUG 下画控制流图（utils/create_png 调用），
+        # 生产路径完全不碰它 —— 所以不在 requirements.txt 里强制安装。
+        # 想画图时: pip install pydot
+        try:
+            from pydot import Dot, Edge, Node
+        except ImportError as exc:
+            raise ImportError(
+                "画控制流图需要 pydot。装它: pip install pydot\n"
+                "（只有 DEBUG 模式下的 CFG 可视化会用到，转译本身不需要）"
+            ) from exc
         g = Dot()
         g.set_node_defaults(color='lightgray',
                             style='filled',

@@ -16,7 +16,6 @@
 # limitations under the License.
 
 import logging
-from builtins import object
 from collections import OrderedDict
 
 from dex2c.instruction import MoveResultExpression

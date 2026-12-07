@@ -1,7 +1,28 @@
-networkx
-pydot>=1.4.1
-future
-pyasn1
-cryptography
-lxml>=4.3.0
-asn1crypto>=0.24.0
+# Dex2C 运行时依赖
+#
+# 版本下限 = 实际验证过的版本，不要写过老的数字。
+# 历史教训：这里曾写 lxml>=4.3.0（2018 年）、asn1crypto>=0.24.0（2018 年），
+# 一旦 pip 解析环境被别的包降级，就会装到 8 年前的版本而没人发现。
+#
+# ⚠️ 不要升级 androguard 到主线 4.x：
+#   · 仓库 vendored 的是 3.3.5（androguard/ 目录），带 amimo 的异常分析补丁
+#     （见提交 237ee90），主线没有这个补丁；
+#   · 4.x 已移除 androguard.core.androconf.show_logging，dcc.py 会直接 ImportError；
+#   · 下游 artifact-pipeline 的 4 个 python 脚本共用这份 vendored 供应，
+#     升级是跨模块连锁改动。
+#   tests/test_fixture_integrity.py::test_vendored_version_pinned 会钉住版本。
+
+# androguard 的图分析硬依赖（androguard/core/analysis/analysis.py）
+networkx>=3.0
+# androguard 解析 APK / AXML / 签名
+lxml>=4.9
+asn1crypto>=1.5
+# asn1crypto 的传递依赖，显式列出以固定版本
+pyasn1>=0.5
+cryptography>=41.0
+
+# ── 已移除（2026-12）────────────────────────────────────────────────
+# future       py2 兼容层。dex2c/*.py 里的 `from builtins import object`
+#              全部删除后不再需要。该包 2021 年已归档停更。
+# pydot        只用于 DEBUG 下画控制流图（dex2c/graph.py 的 draw()）。
+#              改为可选依赖，需要时 pip install pydot。
