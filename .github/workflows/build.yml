@@ -56,54 +56,12 @@ jobs:
         run: pip3 install -r requirements.txt
 
       # NDK 直接从 runner 预装的 Android SDK 取，省掉下载 1GB tarball。
+      # NDK 自己找，不依赖 ANDROID_SDK_ROOT / ANDROID_NDK_HOME ——
+      # 实测 CI 上 ANDROID_SDK_ROOT 是空的，硬拼路径会得到 /ndk/xxx。
+      # 从几个候选根目录 glob，优先 r29（与消费方一致，见下方注释）。
       - name: Locate NDK
         id: ndk
-        run: |
-          # ⚠️ 固定 NDK r29，不用 ANDROID_NDK_LATEST_HOME。
-          #
-          # runner 预装了三个 NDK：27.3.13750724 / 29.0.14206865 /
-          # 30.0.16248370。ANDROID_NDK_LATEST_HOME 指向 r30，而消费方
-          # artifact-pipeline 明确用 r29 —— 理由是  r29 与它 tools/nox.zip
-          # 里的 libnox.a（Amice bundle 自带 r29 编）同版本，避免跨版本混链。
-          #
-          # 我们这边同理：既然分发包最终要和消费方的产物链接，NDK 版本
-          # 必须跟消费方一致，否则会在我们这里"编过"、到那边才炸。
-          #
-          # 2026-12 实测教训：用 r30 编动态注册变体时报
-          #   undefined symbol: Java_xxx(_JNIEnv*, _jobject*)
-          # 而 r29 不报 —— 根因是 extern "C" 缺失（已修），但这也说明
-          # **用错 NDK 版本会让 CI 报出消费方遇不到的问题**，反之亦然。
-          NDK="$ANDROID_SDK_ROOT/ndk/29.0.14206865"
-          [ -d "$NDK" ] || NDK="/usr/local/lib/android/sdk/ndk/29.0.14206865"
-          if [ ! -d "$NDK" ]; then
-            echo "::error::runner 上没有 NDK r29（29.0.14206865）"
-            echo "可用的：" ; ls -d /usr/local/lib/android/sdk/ndk/* 2>/dev/null
-            exit 1
-          fi
-          if [ -z "$NDK" ] || [ ! -d "$NDK" ]; then
-            echo "❌ runner 上没有 NDK" >&2
-            ls -d /usr/local/lib/android/sdk/ndk/* 2>/dev/null >&2 || echo "   无可用 NDK" >&2
-            exit 1
-          fi
-          echo "ndk=$NDK" >> "$GITHUB_OUTPUT"
-          # 把 NDK 加进 PATH —— dcc.py 的 build_project() 调裸 `ndk-build`，
-          # 只设 dcc.cfg 的 ndk_dir 不够（Python 侧才会读它，且要求路径有效）。
-          # 走 GITHUB_PATH 让后续所有 step 都能找到。
-          echo "$NDK" >> "$GITHUB_PATH"
-
-          # zipalign 在 build-tools 下，runner 上不在 PATH。
-          # dcc.py 的 find_zipalign() 会先 which()，找不到就回退自带的
-          # aarch64 静态版 —— 但 CI 是 x86_64，回退会 Exec format error。
-          # 所以这里把最新的 build-tools 加进 PATH。
-          BT="$(ls -d "$ANDROID_SDK_ROOT"/build-tools/* 2>/dev/null | sort -V | tail -1)"
-          if [ -n "$BT" ] && [ -x "$BT/zipalign" ]; then
-            echo "$BT" >> "$GITHUB_PATH"
-            echo "build-tools: $BT ($("$BT/zipalign" 2>&1 | head -1))"
-          else
-            echo "::warning::build-tools 里没有 zipalign（$ANDROID_SDK_ROOT/build-tools）"
-          fi
-
-          "$NDK/ndk-build" --version | head -2
+        run: bash .github/scripts/locate-ndk.sh
 
       # 两种注册模式都编 —— 它们的导出面完全不同，必须分别验证：
       #   动态：业务方法名不导出（防逆向者看 .dynsym）
@@ -188,79 +146,7 @@ jobs:
 
       - name: Locate NDK
         id: ndk
-        run: |
-          # ⚠️ 固定 NDK r29，不用 ANDROID_NDK_LATEST_HOME。
-          #
-          # runner 预装了三个 NDK：27.3.13750724 / 29.0.14206865 /
-          # 30.0.16248370。ANDROID_NDK_LATEST_HOME 指向 r30，而消费方
-          # artifact-pipeline 明确用 r29 —— 理由是  r29 与它 tools/nox.zip
-          # 里的 libnox.a（Amice bundle 自带 r29 编）同版本，避免跨版本混链。
-          #
-          # 我们这边同理：既然分发包最终要和消费方的产物链接，NDK 版本
-          # 必须跟消费方一致，否则会在我们这里"编过"、到那边才炸。
-          #
-          # 2026-12 实测教训：用 r30 编动态注册变体时报
-          #   undefined symbol: Java_xxx(_JNIEnv*, _jobject*)
-          # 而 r29 不报 —— 根因是 extern "C" 缺失（已修），但这也说明
-          # **用错 NDK 版本会让 CI 报出消费方遇不到的问题**，反之亦然。
-          NDK="$ANDROID_SDK_ROOT/ndk/29.0.14206865"
-          [ -d "$NDK" ] || NDK="/usr/local/lib/android/sdk/ndk/29.0.14206865"
-          if [ ! -d "$NDK" ]; then
-            echo "::error::runner 上没有 NDK r29（29.0.14206865）"
-            echo "可用的：" ; ls -d /usr/local/lib/android/sdk/ndk/* 2>/dev/null
-            exit 1
-          fi
-          [ -d "$NDK" ] || { echo "❌ 没有 NDK"; exit 1; }
-          echo "ndk=$NDK" >> "$GITHUB_OUTPUT"
-          # 见 skeleton job 的同名注释 —— dcc.py 调裸 `ndk-build`
-          echo "$NDK" >> "$GITHUB_PATH"
-
-          # zipalign 在 build-tools 下（见 skeleton job 的注释）
-          BT="$(ls -d "$ANDROID_SDK_ROOT"/build-tools/* 2>/dev/null | sort -V | tail -1)"
-          if [ -n "$BT" ] && [ -x "$BT/zipalign" ]; then
-            echo "$BT" >> "$GITHUB_PATH"
-            echo "build-tools: $BT"
-          else
-            echo "::warning::build-tools 里没有 zipalign"
-          fi
-
-      # 样本 APK：消费方的 artifact-pipeline/scripts/样本.apk（公开仓库，
-      # git 跟踪）。**默认 HTTP 直下，零配置** —— 不需要任何 secret。
-      #
-      # 为什么不下 git clone：单文件 4.7MB，clone 要协商 pack + 拉 refs +
-      # 再取 blob，慢且容易被中间网络掐断。一次 GET 就完事。
-      #
-      # ⚠️ 退出码语义：0=取到，3=没有样本（跳过，不算失败），其它=真失败。
-      - name: Fetch sample APK
-        id: sample
-        env:
-          D2C_SAMPLE_APK_PATH: ${{ vars.D2C_SAMPLE_APK_PATH }}
-          D2C_SAMPLE_APK_B64: ${{ secrets.D2C_SAMPLE_APK_B64 }}
-          D2C_PIPELINE_TOKEN: ${{ secrets.D2C_PIPELINE_TOKEN }}
-        run: |
-          set +e
-          python3 .github/scripts/fetch-sample-apk.py /tmp/in.apk
-          rc=$?
-          set -e
-          case "$rc" in
-            0) echo "have=1" >> "$GITHUB_OUTPUT" ;;
-            3) echo "have=0" >> "$GITHUB_OUTPUT"
-               echo "::warning::没有可用样本 APK，跳过完整构建（skeleton job 不受影响）" ;;
-            *) echo "::error::取样本失败（rc=$rc）"; exit 1 ;;
-          esac
-
-      - name: Show sample info
-        if: steps.sample.outputs.have == '1'
-        run: |
-          echo "=== 样本信息 ==="
-          unzip -l /tmp/in.apk | tail -3
-          python3 - <<'PY'
-          import zipfile
-          z = zipfile.ZipFile("/tmp/in.apk")
-          for n in z.namelist():
-              if n.startswith("classes") and n.endswith(".dex"):
-                  print(n, z.getinfo(n).file_size, "B")
-          PY
+        run: bash .github/scripts/locate-ndk.sh
 
       - name: Point dcc.cfg at runner NDK
         if: steps.sample.outputs.have == '1'
