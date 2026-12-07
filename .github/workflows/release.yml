@@ -41,20 +41,38 @@ jobs:
       id: get_latest_tag_name
       run: echo "VERSION=${GITHUB_REF/refs\/tags\//}" >> "$GITHUB_OUTPUT"
 
-    # dcc.cfg ships as-is: dcc.py normalizes path separators at runtime
-    # (Windows / Linux / Termux), so the same zip works everywhere.
+    # ⚠️ 白名单而不是排除法。
+    #
+    # 历史事故：用 rsync --exclude 从工作区全量拷，一旦排除项漏了
+    # （proj/、tests/、build-tools/、platform-tools/ 这些测试残留），
+    # 包会从 9.5MB 变成 28MB。排除法要求你穷举"所有不该进包的东西"，
+    # 白名单只要求穷举"该进包的" —— 后者有限且明确。
+    #
+    # 白名单必须与 make-zip.sh（本地测试打包）保持一致，否则本地验的和
+    # 发的不是同一个东西。tests/test_packaging.py 会校验两者同步。
+    #
+    # dcc.cfg 原样发出：dcc.py 运行期 normalize_path() 会统一分隔符，
+    # 所以同一个 zip 在 Windows/Linux/Termux 都能用。
     - name: Stage release files
       run: |
+        set -euo pipefail
         mkdir -p staging/Dex2C
-        rsync -a \
-          --exclude='.git' \
-          --exclude='.github' \
-          --exclude='.tmp' \
-          --exclude='staging' \
-          --exclude='__pycache__' \
-          --exclude='*.pyc' \
-          ./ staging/Dex2C/
+        for d in androguard dex2c docs keystore loader project tools; do
+          [ -d "$d" ] || { echo "::error::白名单目录缺失: $d"; exit 1; }
+          cp -r "$d" staging/Dex2C/
+        done
+        for f in dcc.py dcc.cfg filter.txt requirements.txt README.md README.txt \
+                 LICENSE .gitignore termux_install.sh; do
+          [ -f "$f" ] || { echo "::error::白名单文件缺失: $f"; exit 1; }
+          cp "$f" staging/Dex2C/
+        done
         echo "${{ steps.get_latest_tag_name.outputs.VERSION }}" > staging/Dex2C/VERSION
+        # 清构建残留（会让包无谓膨胀，且随 Python 版本变化）
+        find staging/Dex2C -name __pycache__ -type d -exec rm -rf {} + 2>/dev/null || true
+        find staging/Dex2C -name '*.pyc' -delete 2>/dev/null || true
+        echo "--- 白名单产物 ---"
+        du -sh staging/Dex2C
+        ls staging/Dex2C
 
     - name: Compress files
       working-directory: staging
@@ -65,10 +83,17 @@ jobs:
     - name: Verify zip contents
       run: |
         ZIP="Dex2C-${{ steps.get_latest_tag_name.outputs.VERSION }}.zip"
+        # 关键产物断言：缺任何一个，消费方流水线就跑不起来。
+        # 加新文件到白名单时，这里也要同步加 —— 否则"打包成功但缺件"。
         for f in dcc.py dcc.cfg filter.txt requirements.txt VERSION \
                  tools/apkeditor.jar tools/apksigner.jar tools/manifest-editor.jar \
                  tools/zipalign \
-                 keystore/debug.keystore project/jni/Android.mk \
+                 keystore/debug.keystore \
+                 project/jni/Android.mk project/jni/Application.mk \
+                 project/jni/nc/Dex2C.cpp project/jni/nc/Dex2C.h \
+                 project/jni/nc/well_known_classes.cpp \
+                 project/jni/nc/obfuscate.h \
+                 dex2c/strings.py \
                  loader/DccApplication.smali; do
           unzip -l "$ZIP" | grep -q "Dex2C/$f" || { echo "Missing in zip: $f"; exit 1; }
         done

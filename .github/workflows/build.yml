@@ -27,10 +27,14 @@ on:
         description: '完整构建：转译真实 APK 并出可安装 APK（需 secret D2C_SAMPLE_APK_B64）'
         type: boolean
         default: true
-      extra_args:
-        description: '额外参数'
-        type: string
-        default: '--string-table'
+      dynamic_register:
+        description: '用 RegisterNatives 导出（流水线默认；关掉即静态短名）'
+        type: boolean
+        default: true
+      string_table:
+        description: '开启基础设施字符串密文化'
+        type: boolean
+        default: true
 
 jobs:
   # ── Job 1: JNI 运行期骨架能编吗（用 fixture dex，快，无需外部 APK）──────
@@ -67,19 +71,40 @@ jobs:
       # 两种注册模式都编 —— 它们的导出面完全不同，必须分别验证：
       #   动态：业务方法名不导出（防逆向者看 .dynsym）
       #   静态：业务方法名导出（这是唯一能上 VMP 的模式）
+      # ⚠️ 编译日志落盘再 tail，不要直接 `| tail -20`：
+      # 后者会吃掉中间的错误行，CI 红了却看不到根因（这种排查最费时）。
       - name: Build dynamic-register variant
         run: |
           set -o pipefail
           python3 .github/scripts/gen_project.py /tmp/proj-dyn
-          "${{ steps.ndk.outputs.ndk }}/ndk-build" -C /tmp/proj-dyn -j"$(nproc)" 2>&1 | tail -20
+          "${{ steps.ndk.outputs.ndk }}/ndk-build" -C /tmp/proj-dyn -j"$(nproc)" \
+            > /tmp/build-dyn.log 2>&1 || {
+              echo "::error::ndk-build 失败（动态注册），最后 60 行："
+              tail -60 /tmp/build-dyn.log
+              exit 1
+            }
+          tail -5 /tmp/build-dyn.log
           ls -l /tmp/proj-dyn/libs/*/libstub.so
 
       - name: Build static-register variant
         run: |
           set -o pipefail
           python3 .github/scripts/gen_project.py /tmp/proj-static --static
-          "${{ steps.ndk.outputs.ndk }}/ndk-build" -C /tmp/proj-static -j"$(nproc)" 2>&1 | tail -20
+          "${{ steps.ndk.outputs.ndk }}/ndk-build" -C /tmp/proj-static -j"$(nproc)" \
+            > /tmp/build-static.log 2>&1 || {
+              echo "::error::ndk-build 失败（静态注册），最后 60 行："
+              tail -60 /tmp/build-static.log
+              exit 1
+            }
+          tail -5 /tmp/build-static.log
           ls -l /tmp/proj-static/libs/*/libstub.so
+
+      - name: Show full build logs
+        if: failure()
+        run: |
+          for f in /tmp/build-dyn.log /tmp/build-static.log; do
+            [ -f "$f" ] && { echo "===== $f ====="; cat "$f"; }
+          done
 
       - name: Verify exported symbols (dynamic)
         run: bash .github/scripts/verify-symbols.sh \
@@ -131,6 +156,13 @@ jobs:
           [ -d "$NDK" ] || { echo "❌ 没有 NDK"; exit 1; }
           echo "ndk=$NDK" >> "$GITHUB_OUTPUT"
 
+      # ⚠️ SKIP 必须在 job 的最前面显式置 0。
+      # 只在"准备 APK"那步写 SKIP=1 的话，若那个 step 因故没执行，
+      # 后面 `if: env.SKIP != '1'` 面对的是未定义变量 —— 行为依赖 GH 的
+      # 空串语义，容易误判。显式初始化让状态确定。
+      - name: Init skip flag
+        run: echo "SKIP=0" >> "$GITHUB_ENV"
+
       - name: Point dcc.cfg at runner NDK
         run: python3 .github/scripts/patch-dcc-cfg.py "${{ steps.ndk.outputs.ndk }}"
 
@@ -151,13 +183,25 @@ jobs:
           echo "$D2C_SAMPLE_APK_B64" | base64 -d > /tmp/in.apk
           echo "✅ 样本 APK: $(stat -c%s /tmp/in.apk) B"
 
+      # ⚠️ extra_args 必须走 env 传，不能直接插进 run: ——
+      # workflow_dispatch 的 text 输入是任意字符串，直接插进 shell 就是命令注入面。
+      # 走 env + 按空格切分成数组，只当作 dcc.py 的参数。
       - name: Transpile + build + sign
         if: env.SKIP != '1'
+        env:
+          D2C_DYNAMIC: ${{ inputs.dynamic_register }}
+          D2C_STRTABLE: ${{ inputs.string_table }}
         run: |
           set -o pipefail
+          EXTRA=()
+          # ⚠️ 用 if 而不是 `[ ... ] && ...`：后者在条件为假时返回 1，
+          # 配合 set -e / pipefail 会让整个 step 直接退出（假失败）。
+          if [ "$D2C_DYNAMIC" = "true" ]; then EXTRA+=("--dynamic-register"); fi
+          if [ "$D2C_STRTABLE" = "true" ]; then EXTRA+=("--string-table"); fi
+          echo "额外参数: ${EXTRA[*]:-（无）}"
           python3 dcc.py -i /tmp/in.apk -o /tmp/out.apk \
             --filter /tmp/filter.txt \
-            ${{ inputs.extra_args }} 2>&1 | tail -40
+            "${EXTRA[@]}" 2>&1 | tail -40
           ls -lh /tmp/out.apk
 
       - name: Verify output APK

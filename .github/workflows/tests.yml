@@ -33,3 +33,8 @@ jobs:
       # 测试文件自己也要能编译（防止语法错误藏在没被 discover 到的文件里）
       - name: Compile tests
         run: python3 -m compileall -q tests
+
+      # workflow 自身语法：YAML 能解析 + 每个 run: 块 bash 语法正确。
+      # 坏掉的 workflow 不会报错，只会静默不跑 —— 比报错更难发现。
+      - name: Validate workflows
+        run: python3 tests/tools/validate_workflows.py

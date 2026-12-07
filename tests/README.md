@@ -77,6 +77,14 @@ golden 有个软弱之处：fixture 退化了，golden 会跟着退化，测试�
 | `test_modernization.py` | 4 | py2 残留、依赖卫生 |
 | `test_on_demand_analysis.py` | 4 | 按需分析性能性质 |
 | `test_docs.py` | 10 | 文档链接有效、导航完整、硬约束一致 |
+| `test_packaging.py` | 9 | 打包白名单（make-zip.sh 与 release.yml 不漂移） |
+
+## 工具
+
+```bash
+python3 tests/tools/validate_workflows.py    # workflow YAML + bash 语法
+python3 tests/tools/gen_fixture.sh           # 重新生成 fixture（需 JDK+dx）
+```
 
 ## 改引擎的流程
 
