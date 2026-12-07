@@ -10,11 +10,11 @@ import zipfile
 
 from os import path
 from logging import getLogger, INFO
-from androguard.core import androconf
-from androguard.core.analysis import analysis
-from androguard.core.androconf import show_logging
-from androguard.core.bytecodes import apk, dvm
-from androguard.util import read
+# androguard 走兼容层：vendored 3.3.5 与主线 4.x 的 import 路径不同，
+# 统一从 androguard_compat 取，换版本只改那一个文件（见其头注释）。
+from androguard_compat import androconf, analysis, show_logging
+from androguard_compat import apk, dvm
+from androguard_compat import read
 from dex2c.compiler import Dex2C
 from dex2c import strings as d2c_strings
 from dex2c.util import (

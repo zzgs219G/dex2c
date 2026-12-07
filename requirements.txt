@@ -4,13 +4,32 @@
 # 历史教训：这里曾写 lxml>=4.3.0（2018 年）、asn1crypto>=0.24.0（2018 年），
 # 一旦 pip 解析环境被别的包降级，就会装到 8 年前的版本而没人发现。
 #
-# ⚠️ 不要升级 androguard 到主线 4.x：
-#   · 仓库 vendored 的是 3.3.5（androguard/ 目录），带 amimo 的异常分析补丁
-#     （见提交 237ee90），主线没有这个补丁；
-#   · 4.x 已移除 androguard.core.androconf.show_logging，dcc.py 会直接 ImportError；
-#   · 下游 artifact-pipeline 的 4 个 python 脚本共用这份 vendored 供应，
-#     升级是跨模块连锁改动。
-#   tests/test_fixture_integrity.py::test_vendored_version_pinned 会钉住版本。
+# ── androguard 版本策略（2026-12 实测更新）──────────────────────────
+#
+# 现状：vendored 3.3.5（androguard/ 目录），带 amimo 的异常分析补丁
+#       （见提交 237ee90），不通过 pip 安装。
+#
+# 主线 4.1.4 的 API 差异**实测只有三处**（见 androguard_compat.py）：
+#   core.bytecodes.apk → core.apk
+#   core.bytecodes.dvm → core.dex
+#   androconf.show_logging 已删除（可用标准 logging 替代）
+# Analysis / MethodAnalysis / Exceptions 接口完全一致，Analysis.add(vm) 未变。
+#
+# 已加 androguard_compat.py 兼容层，两个版本都能跑 —— 将来升 4.x 只改
+# 那一个文件，dcc.py 与 dex2c/ 零改动。
+#
+# 升级 4.x 的唯一真实代价：amimo 的 may_throw_ops 异常分析补丁不在主线，
+# 带 try-catch 的方法转译结果可能与 3.3.5 不同。兼容层会在检测到 4.x 时
+# 打 RuntimeWarning。
+#
+# 5.0 是 Rust 重写（依赖 apk-parser / dex-parser，PyO3 绑定）：
+#   · 未发 PyPI，全部 git+https 源码安装，需要 Rust 工具链 + maturin
+#   · 实测 PyO3 0.23.5 在 Python 3.14 上编译失败
+#   · 与"纯 Python zip 解压即用"的分发形态冲突（消费方 ensure_dex2c 只解压）
+#   → 暂不接入，等它发多平台预编译 wheel。
+#
+# tests/test_fixture_integrity.py::test_vendored_version_pinned 钉住版本，
+# tests/test_androguard_compat.py 钉住兼容层行为。
 
 # androguard 的图分析硬依赖（androguard/core/analysis/analysis.py）
 networkx>=3.0
