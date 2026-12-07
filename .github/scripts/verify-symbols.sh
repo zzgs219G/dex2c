@@ -52,6 +52,8 @@ fail=0
 
 if ! grep -q "JNI_OnLoad" "$OUT"; then
   echo "❌ 缺 JNI_OnLoad"
+  echo "   实际导出（全部）："
+  cat "$OUT"
   fail=1
 fi
 
@@ -59,6 +61,8 @@ if ! grep -q "T Java_.*_init__" "$OUT"; then
   echo "❌ 缺加载器符号 Java_..._init__"
   echo "   这是 loader/DccApplication.smali 里 init() 的 JNI 入口，"
   echo "   缺了会 UnsatisfiedLinkError"
+  echo "   实际导出（全部）："
+  cat "$OUT"
   fail=1
 fi
 
