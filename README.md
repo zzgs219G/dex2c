@@ -1,266 +1,199 @@
-<a name="readme-top"></a>
+# Dex2C
 
-<div align="center">
-  <h1 align="center">𝐃𝐞𝐱𝟐𝐂</h1>
+把 APK 里的 Java/Kotlin 方法编译成 C++，方法本体改标 `native`，
+运行时由 `libstub.so` 执行。目的是让关键代码离开 Dalvik 字节码，
+挡住 `jadx`/`baksmali` 这类静态反编译。
 
+**不是壳、不是加密器** —— 是「方法抽取 + JNI 化」。产物是正常的 APK，
+只是指定方法的实现体不在了。
 
+血缘：`amimo/dcc`（2019）→ `codehasan/dex2c`（上游）→ 本 fork。
+引擎四个核心文件与 `Kirlif/d2c` 逐字节一致 —— 所以「改引擎」实际是在改
+2019 年的代码。
 
+---
 
-[![Stars](https://img.shields.io/github/stars/codehasan/Dex2C?color=yellow)](https://github.com/TeamUltroid/Ultroid/stargazers)
-[![Python](https://img.shields.io/badge/Python-v3.10.3-blue)](https://www.python.org/)
-[![Forks](https://img.shields.io/github/forks/codehasan/Dex2C?color=orange)](https://github.com/codehasan/Dex2C/fork)
-[![Size](https://img.shields.io/github/repo-size/codehasan/Dex2C?color=green)](https://github.com/codehasan/Dex2C/)
-[![Contributors](https://img.shields.io/github/contributors/codehasan/Dex2C?color=green)](https://github.com/codehasan/Dex2C/graphs/contributors)
-[![License](https://img.shields.io/badge/License-Apache-blue)](./LICENSE)
+## 文档导航
 
+| 你要做什么 | 读哪份 |
+|---|---|
+| **第一次接触**（这仓库干什么、代码怎么组织） | [`docs/项目导览.md`](docs/项目导览.md) |
+| **改代码**（优先级、什么该做什么不该做） | [`docs/维护路线图.md`](docs/维护路线图.md) |
+| **遇到报错**（现象 → 根因 → 修法） | [`docs/报错速查.md`](docs/报错速查.md) |
+| **改完怎么验证** | [`tests/README.md`](tests/README.md) |
+| **查某个决定为什么这么做** | [`docs/变更历史.md`](docs/变更历史.md)（grep，别通读） |
+| **发版**（打 tag、CI、换分发包） | [`docs/维护路线图.md`](docs/维护路线图.md) §发布纪律 |
+| **体积/分发包相关** | [`docs/dex2c分发包与体积.md`](docs/dex2c分发包与体积.md) |
+| **构造函数为什么不能抽** | [`docs/d2c对比与构造函数闪退分析.md`](docs/d2c对比与构造函数闪退分析.md) |
 
-  
-  <p align="center">
-    Method-based AOT compiler that can wrap Dalvik bytecode with JNI native code.
-  </p>
-</div>
+---
 
-<!-- TABLE OF CONTENTS -->
-<details>
-<summary>Table of contents</summary>
-  <ol>
-    <li>
-      <a href="#about-the-project">About the project</a>
-      <ul>
-        <li><a href="#built-with">Built with</a></li>
-      </ul>
-    </li>
-    <li>
-      <a href="#installation">Installation</a>
-      <ul>
-        <li><a href="#linux">Linux</a></li>
-        <li><a href="#windows">Windows</a></li>
-        <li><a href="#termux">Android (Termux)</a></li>
-      </ul>
-    </li>
-    <li>
-      <a href="#usage">Usage</a>
-        <ul>
-          <li><a href="#filters">Filters</a></li>
-          <li><a href="#protect-apps">Protect apps</a></li>
-        </ul>
-    </li>
-    <li><a href="#how-to-change-lib-name">How to change lib name</a></li>
-    <li><a href="#roadmap">Roadmap</a></li>
-    <li><a href="#contributing">Contributing</a></li>
-    <li><a href="#license">License</a></li>
-    <li><a href="#acknowledgments">Acknowledgments</a></li>
-  </ol>
-</details>
+## 快速开始
 
+### 环境要求
 
-<!-- ABOUT THE PROJECT -->
-# About the project
-
-This project is inspired by [amimo/dcc](https://github.com/amimo/dcc), which aims to make it easy for everyone to use this tool. We automated plenty of processes that you had to do manually in the original DCC. Moreover, we always try to add new features to make this tool more usable in real-world applications.
-Check out <a href="#roadmap">Roadmap</a> to know about the changes we made and also the changes we are planning to make in the feature.
-
-### Built with
-
-
-* ![Python][Python-Badge]
-* [![Androguard][Androguard-Badge]][Androguard_Repository]
-
-
-<!-- GETTING STARTED -->
-# Installation
-
-Python 3.8 or higher is required for running this tool. So, make sure your python is up-to-date.
-
-1. Clone the repo.
-   ```bash
-   git clone https://github.com/rufusin/Dex2C
-   ```
-2. Open the cloned directory.
-   ```bash
-   cd Dex2C
-   ```
-3. Download **APKEditor** latest version from [github](https://github.com/REAndroid/APKEditor/releases) and save it in `tools` folder with the name `apkeditor.jar`
-   ```bash
-   wget -O tools/apkeditor.jar https://github.com/REAndroid/APKEditor/releases/download/V1.4.2/APKEditor-1.4.2.jar
-   ```
-4. <a href="https://developer.android.com/ndk/downloads">Download</a> android NDK for your OS and extract it. Copy the folder path where `ndk-build` executable is located inside the extracted folder and configure `ndk_dir` in `dcc.cfg`
-
-### Linux
-
-![Linux](https://img.shields.io/badge/Linux-FCC624?style=for-the-badge&logo=linux&logoColor=black)
-
-1. Install required dependencies.
-   ```bash
-   pip3 install -r requirements.txt
-   ```
-2. Install JRE/JDK & zipalign if you don't have it installed. The recommended JDK version is 17.
-   ```bash
-   sudo apt-get install openjdk-17-jdk zipalign
-   ```
-
-### Windows
-
-![Windows](https://img.shields.io/badge/Windows-0078D6?style=for-the-badge&logo=windows&logoColor=white)
-
-> [!NOTE]
-> While this is supported on Windows, we strongly recommend using a Linux system for optimal compatibility and performance. If you're on Windows, consider using a Windows Subsystem for Linux (WSL) distribution to ensure a smoother and more reliable experience. The setup and instructions for WSL are the same as those for a [Linux](#linux).
-
-1. Install required dependencies.
-   ```bash
-   pip3 install -r requirements.txt
-   ```
-2. Install JRE/JDK from <a href="https://www.oracle.com/java/technologies/javase/jdk11-archive-downloads.html">oracle</a> if you don't have it installed. Search in Google, how to install JDK in Windows if you need more guidance on this topic. The recommended JDK version is 11 and up.
-3. Make sure you've `zipalign` installed. You'll get it in Android SDK build-tools from <a href="https://developer.android.com/studio/releases/build-tools">here</a>. Add it to your system path.
-
-### Termux
-
-![Android](https://img.shields.io/badge/Android-3DDC84?style=for-the-badge&logo=android&logoColor=white)
-
-One Step Installation: Run Below Command
-   ```bash
-   curl -L# -o termux_install.sh https://raw.githubusercontent.com/codehasan/dex2c/master/termux_install.sh && bash termux_install.sh
-   ```
-> NOTE: Some users have reported about installation errors with latest `clang` on termux. If you happen to face the same issue, then uncomment the lines stated in `termux_install.sh` and then proceed with the installation.
-
-
-<!-- USAGE EXAMPLES -->
-# Usage
-
-### Filters
-
-Add all your filters in `filter.txt` file - one rule for each line. Filters are made using regex patterns. There are two types of filters available in **Dex2c** - whitelist, and blacklist. You can use them whenever you need them.
-
-#### WhiteList
-
-- Protect just one method in a specific class.
-```
-com/some/class;some_method(some_parameters)return_type
-```
-
-- Protect all methods in a specific class.
-```
-com/some/class;.*
-```
-
-- Protect all methods in all classes under a package path.
-```
-com/some/package/.*;.*
-```
-
-- Protect a method with the name onCreate in all classes.
-```
-.*;onCreate\(.*
-```
-
-#### BlackList
-
-Adding an exclamation `!` sign before a rule will mark that rule as a blacklist.
-
-- Exclude one method in a specific class from being protected.
-```
-!com/some/class;some_method(some_parameters)return_type
-```
-
-- Exclude all methods in a specific class from being protected.
-```
-!com/some/class;.*
-```
-
-- Exclude all methods in all classes under a package path from being protected.
-```
-!com/some/package/.*;.*
-```
-
-- Exclude a method with the name onCreate in all classes from being protected.
-```
-!.*;onCreate\(.*
-```
-
-
-### Protect apps
-
-- Copy your apk file to `dex2c` folder where `dcc.py` is located and run this command.
+- Python 3.8+
+- Android NDK（`dcc.cfg` 的 `ndk_dir`，或放进 `PATH`）
+- JDK（运行 `apkeditor.jar` / `apksigner.jar`）
 
 ```bash
-python3 dcc.py -a input.apk -o output.apk
+pip install -r requirements.txt
 ```
 
-- Run this command to know about all the other options available in dcc to find the best ones for your needs.
+### 完整模式：出一个可安装的 APK
 
 ```bash
-python3 dcc.py --help
+python3 dcc.py -i input.apk -o output.apk -f filter.txt
 ```
 
+`filter.txt` 每行一条规则，`#` 开头和空行被忽略：
 
-<!-- CHANGE LIB NAME -->
-# How to change lib name
+```bash
+# 抽整个包
+Lcom/example/util/.*
 
-Open `project/jni/Android.mk` file in the cloned directory. You will find a variable named `LOCAL_MODULE`, initially with the value `stub`. Please change it to your desired lib name. Keep in mind the following instructions to prevent possible errors.
-- Don't use spaces in lib name, use hyphen `-` or underscore `_`
-- Don't use any kind of symbols or punctuations in lib name other than underscores and hyphens
-- Don't start the lib name with the text `lib` itself
+# 抽某个类的所有方法
+Lcom/example/Utils;.*
 
+# 精确匹配一个方法（注意：无 '->'）
+=Lcom/example/MainActivity;onCreate(Landroid/os/Bundle;)V
 
+# 排除（! 优先于抽取）
+!Lcom/example/Utils;debug
 
-<!-- ROADMAP -->
-# Roadmap
+# 全局规则（. *）必须显式 --allow-global，且不推荐
+```
 
-- [x] Add custom lib loader
-- [x] Add new apksigner
-- [x] Add multi-dex support
-- [x] Add app abi handler
-- [x] Add signature configuration in `dcc.cfg`
-- [x] Add new options
-    - [x] --skip-synthetic
-    - [x] --custom-loader
-    - [x] --force-keep-libs
-    - [x] --obfuscate
-    - [x] --dynamic-register
+⚠️ **方法全名格式是 `L类名;方法名(签名)`，没有 `->`** —— 这是最容易写错的地方。
 
-See the [open issues](https://github.com/codehasan/dex2c/issues) for a full list of proposed features and known issues.
+### 只出工程包（流水线用）
 
+```bash
+python3 dcc.py -i input.apk -o /dev/null \
+  --project-archive project.zip \
+  --no-build --disable-signing --allow-global \
+  --dynamic-register \
+  --filter filter.txt
+```
 
+产物是 `jni/nc/*.cpp` + `compiled_methods.txt` + `DynamicRegister.cpp`，
+由消费方自己接 NDK / 加固 / 重打包。`artifact-pipeline` 用的就是这个模式。
 
-<!-- CONTRIBUTING -->
-# Contributing
+---
 
-Contributions are what makes the open-source community such an amazing place to learn, inspire, and create. Any contributions you make are **greatly appreciated**.
+## 常用选项
 
-If you have a suggestion that would make this better, please fork the repo and create a pull request. You can also simply open an issue with the tag "enhancement".
-Don't forget to give this project a star! Thanks again!
+| 选项 | 作用 |
+|---|---|
+| `-i, --input` | 输入 APK |
+| `-o, --out` | 输出 APK（`--no-build` 下不落地产物） |
+| `-f, --filter` | 过滤规则文件 |
+| `--obfuscate` | 藏**业务字符串常量**（`NewStringUTF("...")` 走 `AY_OBFUSCATE`） |
+| `--string-table` | 藏**基础设施字符串**（类名/方法名/签名走集中密文表） |
+| `--dynamic-register` | 用 `RegisterNatives` 导出（方法名不进 `.dynsym`） |
+| `--no-build` | 只转译 + 归档，不编 so |
+| `--project-archive` | 工程包输出路径 |
+| `--allow-global` | 允许 `.*` 全局规则（不推荐） |
+| `--skip-synthetic` | 跳过 synthetic 方法 |
+| `--force-keep-libs` | 强制用 `Application.mk` 的 ABI，忽略 APK 里已有的 |
 
-1. Fork the project
-2. Create your feature branch. (`git checkout -b feature/AmazingFeature`)
-3. Commit your changes. (`git commit -m 'Add some AmazingFeature'`)
-4. Push to the branch. (`git push origin feature/AmazingFeature`)
-5. Open a pull request.
+两个 `obfuscate` 的区别：
 
+| 选项 | 藏什么 | 机制 |
+|---|---|---|
+| `--obfuscate` | App 自己的文案字符串 | `AY_OBFUSCATE`，每调用点一份 |
+| `--string-table` | 抽取名单（哪些类被加固了） | 集中密文表 + 共享解密 |
 
+---
 
-<!-- LICENSE -->
-# License
+## 验证
 
-Distributed under the Apache License. See `LICENSE.txt` for more information.
+```bash
+python3 tests/run.py          # 49 条，零第三方依赖
+python3 tests/run.py -v       # 逐条
+```
 
+改引擎后的流程：
 
+```bash
+python3 tests/run.py                   # 1. 看红在哪
+python3 tests/run.py --update-golden   # 2. 若变化是预期的，重建基线
+git diff tests/golden/                 # 3. ★ 逐条 review —— 不能省
+```
 
-<!-- ACKNOWLEDGMENTS -->
-# Acknowledgments
+第 3 步是整个流程唯一能区分「修复」和「改坏了」的环节。
 
-### Projects
+**测试的边界**：golden 只证明"生成的 C++ 源码没变"，不证明"真机跑对"。
+JNI 运行期行为、ndk-build、重打包产物只能真机验证。
 
-* [DCC](https://github.com/amimo/dcc)
-* [Androguard](https://github.com/androguard/androguard)
+---
 
-### People
+## 三条硬约束
 
-* Rahat - [Telegram](https://t.me/botxrahat)
-* GoldenBoot - [Telegram](https://t.me/goldenboot)
+1. **构造函数不能抽。** 引擎对 `<init>` 发 `CallVoidMethodA`，JNI 规范禁止。
+   `MethodFilter.should_compile` 的守卫是唯一防线，删了必崩。
+2. **不升级 androguard 到 4.x。** vendored 3.3.5 带 amimo 异常分析补丁；
+   4.x 删了 `show_logging`，`dcc.py` 直接 ImportError。
+3. **`d2c_str` 不能共用单块缓冲。** 一行里有多个调用会互相覆盖 →
+   `FindClass` 收到垃圾类名 → 启动白屏。
 
-<p align="right"><a href="#readme-top">Go to top</a></p>
+---
 
-<!-- MARKDOWN LINKS & IMAGES -->
-[Python-Badge]: https://img.shields.io/badge/Python-F6D049?style=for-the-badge&logo=python
-[Androguard-Badge]: https://img.shields.io/badge/Androguard-FFFFFF?style=for-the-badge&logo=android
-[Androguard_Repository]: https://github.com/androguard/androguard
+## 发布
+
+**只走 CI**（`.github/workflows/release.yml`，tag 触发）：
+
+```bash
+git commit && git tag v1.0.5 && git push origin main --tags
+```
+
+CI 自动：冒烟测试 → 回归测试 → 打包 → 逐项校验 zip → 创建 Release。
+
+`make-zip.sh` 是**本地测试工具**，产物不能当发布物。
+
+消费方换包后必须删 `artifact-pipeline/tools/Dex2C/`（`ensure_dex2c` 幂等，
+旧解压产物在会静默用旧引擎）。
+
+---
+
+## 目录结构
+
+```
+dcc.py                  入口 + 全流程编排（1344 行，61 次提交都在这）
+dcc.cfg                 配置：NDK / apkeditor / 签名 / OLLVM
+dex2c/                  转译引擎（继承自 amimo/dcc 2019）
+project/jni/nc/         JNI 运行期（缓存表、解析、RegisterNatives）
+androguard/             vendored 3.3.5，⚠️ 别升级
+tools/                  apkeditor / apksigner / zipalign
+loader/                 加载器 smali 模板
+tests/                  49 条回归测试
+docs/                   项目导览 / 变更历史 / 报错速查 / 维护路线图
+```
+
+详见 [`docs/项目导览.md`](docs/项目导览.md)。
+
+---
+
+## 已知限制
+
+- **构造函数不能抽**（见硬约束 1）
+- **全量转译（`L.*;.*`）不安全** —— 混淆过的大方法会生成坏 C，报
+  `undeclared identifier`
+- **`invoke-custom` / `invoke-polymorphic` 不支持** —— vendored androguard
+  的 opcode 表是 2019 年的，这几个编号被 `*-volatile` 占了，会静默解析错误
+- **`--dynamic-register` 会阻止 VMP** —— 注册表取函数地址，Amice 判为
+  non-call address use 而跳过。要 VMP 需配 `--dex2c-static-register`
+- 真机验证只做过 `arm64-v8a` / Android 17
+
+---
+
+## License
+
+Apache-2.0（继承上游）。详见 [LICENSE](LICENSE)。
+
+## Acknowledgments
+
+- [`amimo/dcc`](https://github.com/amimo/dcc) — 原始设计（2019）
+- [`codehasan/dex2c`](https://github.com/codehasan/dex2c) — 上游
+- [`Kirlif/d2c`](https://github.com/Kirlif/d2c) — 同宗分支，对比见 `docs/`
+- APKEditor / apksigner / androguard
