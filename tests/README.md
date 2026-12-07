@@ -78,6 +78,7 @@ golden 有个软弱之处：fixture 退化了，golden 会跟着退化，测试�
 | `test_on_demand_analysis.py` | 4 | 按需分析性能性质 |
 | `test_docs.py` | 10 | 文档链接有效、导航完整、硬约束一致 |
 | `test_packaging.py` | 9 | 打包白名单（make-zip.sh 与 release.yml 不漂移） |
+| `test_ci_sample.py` | 7 | CI 取样本 APK 的退出码语义（跳过 vs 失败） |
 
 ## 工具
 

@@ -156,38 +156,55 @@ jobs:
           [ -d "$NDK" ] || { echo "❌ 没有 NDK"; exit 1; }
           echo "ndk=$NDK" >> "$GITHUB_OUTPUT"
 
-      # ⚠️ SKIP 必须在 job 的最前面显式置 0。
-      # 只在"准备 APK"那步写 SKIP=1 的话，若那个 step 因故没执行，
-      # 后面 `if: env.SKIP != '1'` 面对的是未定义变量 —— 行为依赖 GH 的
-      # 空串语义，容易误判。显式初始化让状态确定。
-      - name: Init skip flag
-        run: echo "SKIP=0" >> "$GITHUB_ENV"
+      # 样本 APK：本仓库 .gitignore 忽略 *.apk（刻意 —— 4.7MB 的包不该跟着
+      # 9.5MB 的引擎分发包走）。三条取法见 fetch-sample-apk.py 的头注释。
+      #
+      # ⚠️ 退出码语义：0=取到，3=没有样本（跳过，不算失败），其它=真失败。
+      # 用 exit 3 而不是直接 exit 0，是为了区分"没配 secret"和"配了但取坏了"。
+      - name: Fetch sample APK
+        id: sample
+        env:
+          D2C_SAMPLE_APK_PATH: ${{ vars.D2C_SAMPLE_APK_PATH }}
+          D2C_SAMPLE_APK_B64: ${{ secrets.D2C_SAMPLE_APK_B64 }}
+          D2C_PIPELINE_TOKEN: ${{ secrets.D2C_PIPELINE_TOKEN }}
+        run: |
+          set +e
+          python3 .github/scripts/fetch-sample-apk.py /tmp/in.apk
+          rc=$?
+          set -e
+          case "$rc" in
+            0) echo "have=1" >> "$GITHUB_OUTPUT" ;;
+            3) echo "have=0" >> "$GITHUB_OUTPUT"
+               echo "::warning::没有可用样本 APK，跳过完整构建（skeleton job 不受影响）" ;;
+            *) echo "::error::取样本失败（rc=$rc）"; exit 1 ;;
+          esac
+
+      - name: Show sample info
+        if: steps.sample.outputs.have == '1'
+        run: |
+          echo "=== 样本信息 ==="
+          unzip -l /tmp/in.apk | tail -3
+          python3 - <<'PY'
+          import zipfile
+          z = zipfile.ZipFile("/tmp/in.apk")
+          for n in z.namelist():
+              if n.startswith("classes") and n.endswith(".dex"):
+                  print(n, z.getinfo(n).file_size, "B")
+          PY
 
       - name: Point dcc.cfg at runner NDK
+        if: steps.sample.outputs.have == '1'
         run: python3 .github/scripts/patch-dcc-cfg.py "${{ steps.ndk.outputs.ndk }}"
 
       - name: Write filter
+        if: steps.sample.outputs.have == '1'
         run: python3 .github/scripts/write-filter.py /tmp/filter.txt
-
-      # APK 是被 .gitignore 忽略的（*.apk），不能入库。
-      # 用 secret 传：base64 编码后存 D2C_SAMPLE_APK_B64。
-      - name: Prepare sample APK
-        env:
-          D2C_SAMPLE_APK_B64: ${{ secrets.D2C_SAMPLE_APK_B64 }}
-        run: |
-          if [ -z "${D2C_SAMPLE_APK_B64:-}" ]; then
-            echo "::warning::未设置 secret D2C_SAMPLE_APK_B64，跳过完整构建"
-            echo "SKIP=1" >> "$GITHUB_ENV"
-            exit 0
-          fi
-          echo "$D2C_SAMPLE_APK_B64" | base64 -d > /tmp/in.apk
-          echo "✅ 样本 APK: $(stat -c%s /tmp/in.apk) B"
 
       # ⚠️ extra_args 必须走 env 传，不能直接插进 run: ——
       # workflow_dispatch 的 text 输入是任意字符串，直接插进 shell 就是命令注入面。
       # 走 env + 按空格切分成数组，只当作 dcc.py 的参数。
       - name: Transpile + build + sign
-        if: env.SKIP != '1'
+        if: steps.sample.outputs.have == '1'
         env:
           D2C_DYNAMIC: ${{ inputs.dynamic_register }}
           D2C_STRTABLE: ${{ inputs.string_table }}
@@ -205,11 +222,11 @@ jobs:
           ls -lh /tmp/out.apk
 
       - name: Verify output APK
-        if: env.SKIP != '1'
+        if: steps.sample.outputs.have == '1'
         run: python3 .github/scripts/verify-apk.py /tmp/out.apk
 
       - name: Upload APK
-        if: env.SKIP != '1'
+        if: steps.sample.outputs.have == '1'
         uses: actions/upload-artifact@v4
         with:
           name: dex2c-out
