@@ -42,6 +42,35 @@ class TestGoldenTranspile(unittest.TestCase):
         lib.check_golden(self, "transpile_dynamic.cpp", lib.render_transpile(compiled))
 
 
+class TestPrecompiledPassthrough(unittest.TestCase):
+    """dcc_main 的 precompiled 参数（给计时工具用）。
+
+    没它的话，计时工具要先测转译、再让 dcc_main 走完整流程，
+    结果转译被做两次 —— 耗时构成失真。
+
+    ⚠️ 这个参数只在"调用方已跑过 compile_dex 并处理过字符串池"时安全。
+    生产路径不传（默认 None），行为不变。
+    """
+
+    def test_default_is_none(self):
+        import inspect
+        dcc = lib.load_dcc()
+        sig = inspect.signature(dcc.dcc_main)
+        self.assertIn("precompiled", sig.parameters)
+        self.assertIsNone(
+            sig.parameters["precompiled"].default,
+            "默认必须是 None —— 生产路径不能意外走到复用分支"
+        )
+
+    def test_production_path_still_calls_compile_dex(self):
+        """不传 precompiled 时，dcc_main 仍要自己调 compile_dex。"""
+        import inspect
+        dcc = lib.load_dcc()
+        src = inspect.getsource(dcc.dcc_main)
+        self.assertIn("compiled_methods, method_prototypes, errors = compile_dex(",
+                      src, "生产路径（precompiled=None）必须仍调用 compile_dex")
+
+
 class TestTranspileDeterminism(unittest.TestCase):
     """转译必须确定性 —— golden 测试成立的前提。
 
