@@ -16,6 +16,7 @@ from androguard.core.androconf import show_logging
 from androguard.core.bytecodes import apk, dvm
 from androguard.util import read
 from dex2c.compiler import Dex2C
+from dex2c import strings as d2c_strings
 from dex2c.util import (
     JniLongName,
     get_method_triple,
@@ -630,6 +631,30 @@ def native_compiled_dexes(decompiled_dir, compiled_methods):
         native_class_methods(smali_path, compiled_methods)
 
 
+def write_string_table(project_dir):
+    """生成 jni/nc/D2CStringTable.cpp / .h（集中密文表）。
+
+    池在转译阶段由 dex2c.strings.ref() 填充，这里只负责落盘。
+    见 dex2c/strings.py 顶部注释：为什么不用 AY_OBFUSCATE、为什么必须
+    noinline、为什么绝不能用 std::string。
+    """
+    built = d2c_strings.dump_table()
+    if built is None:
+        # 池为空 = 没抽到任何方法，不该走到这里（调用方已提前 return）
+        return
+    cpp_text, h_text = built
+    source_dir = path.join(project_dir, "jni", "nc")
+    if not path.exists(source_dir):
+        os.makedirs(source_dir)
+    with open(path.join(source_dir, "D2CStringTable.cpp"), "w",
+              encoding="utf-8") as fp:
+        fp.write(cpp_text)
+    with open(path.join(source_dir, "D2CStringTable.h"), "w",
+              encoding="utf-8") as fp:
+        fp.write(h_text)
+    Logger.info("String table: %d unique strings" % d2c_strings.count())
+
+
 def write_compiled_methods(project_dir, compiled_methods):
     source_dir = path.join(project_dir, "jni", "nc")
     if not path.exists(source_dir):
@@ -643,6 +668,10 @@ def write_compiled_methods(project_dir, compiled_methods):
 
         try:
             with open(filepath, "w", encoding="utf-8") as fp:
+                # 字符串密文化开启时，生成的代码里是 d2c_str(N) 而不是字面量，
+                # 需要表头。关闭时不加，保持与改动前逐字节一致。
+                if d2c_strings.is_enabled():
+                    fp.write('#include "D2CStringTable.h"\n')
                 fp.write('#include "Dex2C.h"\n' + code)
         except Exception as e:
             print(f"{str(e)}\n")
@@ -659,8 +688,14 @@ def archive_compiled_code(project_dir):
     return outfile
 
 
-def compile_dex(apkfile, filtercfg, obfus, dynamic_register, allow_global):
+def compile_dex(apkfile, filtercfg, obfus, dynamic_register, allow_global,
+                obfuscate_strings=False):
     parsed_rules = []
+
+    # 字符串池必须每次转译前清空 —— 否则连续转译（流水线里 --dex2c-stub
+    # 会先跑一轮 stringenc 再转译两次）会串表，索引全部错位。
+    d2c_strings.reset()
+    d2c_strings.enable(obfuscate_strings)
 
     with open(filtercfg, "r", encoding="utf-8") as fp:
         for line in fp:
@@ -902,10 +937,29 @@ def write_dynamic_register(project_dir, compiled_methods, method_prototypes):
         Logger.info("No export methods")
         return
 
+    # 字符串密文化：FindClass 的类名、注册表里的方法名/签名、错误串
+    # 都是明文常量，strings 一下就能拿到完整抽取名单 —— 与 D2C_RESOLVE_*
+    # 是同一类泄漏，必须一起处理，否则只藏一半等于没藏。
+    obf = d2c_strings.is_enabled()
+
+    def ref(literal):
+        if not obf:
+            return '"%s"' % literal
+        return "d2c_str(%d)" % d2c_strings.intern(literal)
+
     # Generate extern block and export block
     extern_block = []
     export_block = ["\njclass clazz;\n"]
-    export_block_template = 'clazz = env->FindClass("%s");\nif (clazz == nullptr)\n    return "Class not found: %s";\n'
+    if obf:
+        export_block_template = (
+            'clazz = env->FindClass(%s);\n'
+            'if (clazz == nullptr)\n    return d2c_err(%d);\n'
+        )
+    else:
+        export_block_template = (
+            'clazz = env->FindClass("%s");\n'
+            'if (clazz == nullptr)\n    return "Class not found: %s";\n'
+        )
     export_block_template += "const JNINativeMethod export_method_%d[] = {\n%s\n};\n"
     export_block_template += "env->RegisterNatives(clazz, export_method_%d, %d);\n"
     export_block_template += "env->DeleteLocalRef(clazz);\n"
@@ -915,19 +969,29 @@ def write_dynamic_register(project_dir, compiled_methods, method_prototypes):
 
         export_methods = ",\n".join(
             [
-                '{"%s", "%s", (void *)%s}' % (method[0], method[1], method[2])
+                "{%s, %s, (void *)%s}" % (ref(method[0]), ref(method[1]), method[2])
                 for method in methods
             ]
         )
-        export_block.append(
-            export_block_template
-            % (class_path, class_path, index, export_methods, index, len(methods))
-        )
+        if obf:
+            export_block.append(
+                export_block_template
+                % (ref(class_path), d2c_strings.intern(class_path),
+                   index, export_methods, index, len(methods))
+            )
+        else:
+            export_block.append(
+                export_block_template
+                % (class_path, class_path, index, export_methods, index, len(methods))
+            )
     export_block.append("return nullptr;\n")
     # Write DynamicRegister.cpp
     filepath = os.path.join(source_dir, "DynamicRegister.cpp")
     with open(filepath, "w", encoding="utf-8") as fp:
-        fp.write('#include "DynamicRegister.h"\n\n')
+        fp.write('#include "DynamicRegister.h"\n')
+        if obf:
+            fp.write('#include "D2CStringTable.h"\n')
+        fp.write("\n")
         fp.write("\n".join(extern_block))
         fp.write("\n\nconst char *dynamic_register_compile_methods(JNIEnv *env) {")
         fp.write("\n".join(export_block))
@@ -949,6 +1013,7 @@ def dcc_main(
     allow_global=False,
     enable_ollvm=False,
     ollvm_flags="",
+    obfuscate_strings=False,
 ):
     if not path.exists(apkfile):
         Logger.error("Input apk file %s does not exist", apkfile)
@@ -997,7 +1062,8 @@ def dcc_main(
 
     # Convert dex to cpp
     compiled_methods, method_prototypes, errors = compile_dex(
-        apkfile, filtercfg, obfus, dynamic_register, allow_global
+        apkfile, filtercfg, obfus, dynamic_register, allow_global,
+        obfuscate_strings=obfuscate_strings,
     )
 
     if errors:
@@ -1010,6 +1076,12 @@ def dcc_main(
         return
 
     write_compiled_methods(project_dir, compiled_methods)
+
+    # 基础设施字符串密文化：把已收集的类名/方法名/签名落成密文表。
+    # 必须在 write_compiled_methods 之后（那时池才收集完整），
+    # 又必须在 write_dynamic_register 之前（那边的 FindClass 也要查表）。
+    if obfuscate_strings:
+        write_string_table(project_dir)
 
     # DynamicRegister.cpp must be generated in BOTH modes: Dex2C.cpp's
     # JNI_OnLoad unconditionally calls dynamic_register_compile_methods(),
@@ -1253,6 +1325,13 @@ if __name__ == "__main__":
         help="Disable APK signing.",
     )
     parser.add_argument(
+        "--string-table",
+        action="store_true",
+        default=False,
+        help="Obfuscate class/method/signature literals in generated code "
+             "(集中密文表；不影响 --obfuscate 的业务字符串常量)",
+    )
+    parser.add_argument(
         "--allow-global",
         action="store_true",
         help="Allow global filter rules like '.*' (not recommended)",
@@ -1271,6 +1350,7 @@ if __name__ == "__main__":
     dynamic_register = args["dynamic_register"]
     disable_signing = args["disable_signing"]
     allow_global = args["allow_global"]
+    obfuscate_strings = args["string_table"]
     enable_ollvm = False
     ollvm_flags = ""
 
@@ -1339,6 +1419,7 @@ if __name__ == "__main__":
             allow_global,
             enable_ollvm,
             ollvm_flags,
+            obfuscate_strings,
         )
     except Exception as e:
         Logger.error("Compile %s failed!" % input_apk, exc_info=True)

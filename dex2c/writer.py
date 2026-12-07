@@ -22,6 +22,7 @@ from builtins import zip
 from struct import unpack
 
 from dex2c import util
+from dex2c import strings as d2c_strings
 from dex2c.instruction import BinaryCompExpression, Constant
 from dex2c.opcode_ins import Op
 from dex2c.util import get_type_descriptor, get_native_type, JniLongName, is_primitive_type, \
@@ -263,7 +264,7 @@ class Writer(object):
             self.write('{\n')
             self.write_define_ex_handle(ins)
             self.write('jclass &clz = %s;\n' % (self.ca(ins.get_class())))
-            self.write('D2C_RESOLVE_CLASS(clz,"%s");\n' % (cst))
+            self.write('D2C_RESOLVE_CLASS(clz,%s);\n' % (d2c_strings.ref(cst)))
             self.write('v%s = env->NewLocalRef(clz);\n' % (self.ra(val)))
             self.write_undefine_ex_handle(ins)
             self.write('}\n')
@@ -327,7 +328,7 @@ class Writer(object):
         self.write_define_ex_handle(ins)
         self.write('jclass &clz = %s;\n' % (self.ca(ins.get_class())))
         self.write('jfieldID &fld = %s;\n' % (self.fa(ins.get_field())))
-        self.write('D2C_RESOLVE_STATIC_FIELD(clz, fld, "%s", "%s", "%s");\n' % (get_type(clsdesc), name, ftype))
+        self.write('D2C_RESOLVE_STATIC_FIELD(clz, fld, %s, %s, %s);\n' % (d2c_strings.ref(get_type(clsdesc)), d2c_strings.ref(name), d2c_strings.ref(ftype)))
         self.write('env->SetStatic%sField(clz,fld,(%s) %s);\n' % (
             get_type_descriptor(ftype), get_native_type(ftype), self.get_variable_or_const(rhs)))
         self.write_undefine_ex_handle(ins)
@@ -343,7 +344,7 @@ class Writer(object):
         self.write_not_null(lhs)
         self.write('jclass &clz = %s;\n' % (self.ca(ins.get_class())))
         self.write('jfieldID &fld = %s;\n' % (self.fa(ins.get_field())))
-        self.write('D2C_RESOLVE_FIELD(clz, fld, "%s", "%s", "%s");\n' % (get_type(clsdesc), name, ftype))
+        self.write('D2C_RESOLVE_FIELD(clz, fld, %s, %s, %s);\n' % (d2c_strings.ref(get_type(clsdesc)), d2c_strings.ref(name), d2c_strings.ref(ftype)))
         self.write('env->Set%sField(v%s,fld,(%s) %s);\n' % (
             get_type_descriptor(ftype), self.ra(lhs), get_native_type(ftype), self.get_variable_or_const(rhs)))
         self.write_undefine_ex_handle(ins)
@@ -357,7 +358,7 @@ class Writer(object):
         # so this ref may be double killed in exception handle.
         self.write_kill_local_reference(ins.get_value())
         self.write('jclass &clz = %s;\n' % (self.ca(ins.get_class())))
-        self.write('D2C_RESOLVE_CLASS(clz,"%s");\n' % (get_type(atype)))
+        self.write('D2C_RESOLVE_CLASS(clz,%s);\n' % (d2c_strings.ref(get_type(atype))))
         self.write('v%s = (%s) env->AllocObject(clz);\n' % (self.ra(result), get_native_type(result.get_type())))
         self.write_undefine_ex_handle(ins)
         self.write('}\n')
@@ -370,9 +371,9 @@ class Writer(object):
         self.write('jclass &clz = %s;\n' % (self.ca(ins.get_class())))
         self.write('jmethodID &mid = %s;\n' % (self.ma(ins.get_call_method())))
         if invoke_type != 'static':
-            self.write('D2C_RESOLVE_METHOD(clz, mid, "%s", "%s", "(%s)%s");\n' % (get_type(clsdesc), name, ''.join(ptype), rtype))
+            self.write('D2C_RESOLVE_METHOD(clz, mid, %s, %s, %s);\n' % (d2c_strings.ref(get_type(clsdesc)), d2c_strings.ref(name), d2c_strings.ref("(%s)%s" % (''.join(ptype), rtype))))
         else:
-            self.write('D2C_RESOLVE_STATIC_METHOD(clz, mid, "%s", "%s", "(%s)%s");\n' % (get_type(clsdesc), name, ''.join(ptype), rtype))
+            self.write('D2C_RESOLVE_STATIC_METHOD(clz, mid, %s, %s, %s);\n' % (d2c_strings.ref(get_type(clsdesc)), d2c_strings.ref(name), d2c_strings.ref("(%s)%s" % (''.join(ptype), rtype))))
         self.write('jvalue args[] = {')
         vars = []
         for arg, atype in zip(args, ptype):
@@ -474,7 +475,7 @@ class Writer(object):
         self.write('{\n')
         self.write_define_ex_handle(ins)
         self.write('jclass &clz = %s;\n' % (self.ca(ins.get_class())))
-        self.write('D2C_RESOLVE_CLASS(clz,"%s");\n' % (get_type(atype)))
+        self.write('D2C_RESOLVE_CLASS(clz,%s);\n' % (d2c_strings.ref(get_type(atype))))
         self.write('D2C_CHECK_CAST(%s, clz, "%s");\n' % (self.get_variable_or_const(arg), get_type(atype)))
         self.write_undefine_ex_handle(ins)
         self.write('}\n')
@@ -484,7 +485,7 @@ class Writer(object):
         self.write('{\n')
         self.write_define_ex_handle(ins)
         self.write('jclass &clz = %s;\n' % (self.ca(ins.get_class())))
-        self.write('D2C_RESOLVE_CLASS(clz,"%s");\n' % (get_type(atype)))
+        self.write('D2C_RESOLVE_CLASS(clz,%s);\n' % (d2c_strings.ref(get_type(atype))))
         self.write('v%s = d2c_is_instance_of(env, v%s, clz);\n' % (self.ra(result), self.ra(arg)))
         self.write_undefine_ex_handle(ins)
         self.write('}\n')
@@ -541,7 +542,7 @@ class Writer(object):
                 get_native_type(result.get_type()), get_type_descriptor(elem_type), self.get_variable_or_const(size)))
         else:
             self.write('jclass &clz = %s;\n' % (self.ca(ins.get_class())))
-            self.write('D2C_RESOLVE_CLASS(clz,"%s");\n' % (get_type(elem_type)))
+            self.write('D2C_RESOLVE_CLASS(clz,%s);\n' % (d2c_strings.ref(get_type(elem_type))))
             result.visit(self)
             self.write(' = env->NewObjectArray((jint) %s, clz, NULL);\n' % (self.get_variable_or_const(size)))
         self.write_undefine_ex_handle(ins)
@@ -563,7 +564,7 @@ class Writer(object):
             self.write(' = env->New%sArray((jint) %r);\n' % (get_type_descriptor(elem_type), size))
         else:
             self.write('jclass &clz = %s;\n' % (self.ca(ins.get_class())))
-            self.write('D2C_RESOLVE_CLASS(clz,"%s");\n' % (get_type(elem_type)))
+            self.write('D2C_RESOLVE_CLASS(clz,%s);\n' % (d2c_strings.ref(get_type(elem_type))))
             result.visit(self)
             self.write(' = env->NewObjectArray((jint) %r, clz, NULL);\n' % (size))
         self.write('d2c_filled_new_array(env, (jarray) v%s, "%s", %d, %s);\n'
@@ -798,7 +799,7 @@ class Writer(object):
         self.write_kill_local_reference(result)
         self.write('jclass &clz = %s;\n' % (self.ca(ins.get_class())))
         self.write('jfieldID &fld = %s;\n' % (self.fa(ins.get_field())))
-        self.write('D2C_RESOLVE_FIELD(clz, fld, "%s", "%s", "%s");\n' % (get_type(clsdesc), name, ftype))
+        self.write('D2C_RESOLVE_FIELD(clz, fld, %s, %s, %s);\n' % (d2c_strings.ref(get_type(clsdesc)), d2c_strings.ref(name), d2c_strings.ref(ftype)))
         result.visit(self)
         self.write(
             ' = (%s) env->Get%sField(v%s,fld);\n' % (
@@ -825,7 +826,7 @@ class Writer(object):
         self.write_kill_local_reference(result)
         self.write('jclass &clz = %s;\n' % (self.ca(ins.get_class())))
         self.write('jfieldID &fld = %s;\n' % (self.fa(ins.get_field())))
-        self.write('D2C_RESOLVE_STATIC_FIELD(clz, fld, "%s", "%s", "%s");\n' % (get_type(clsdesc), name, ftype))
+        self.write('D2C_RESOLVE_STATIC_FIELD(clz, fld, %s, %s, %s);\n' % (d2c_strings.ref(get_type(clsdesc)), d2c_strings.ref(name), d2c_strings.ref(ftype)))
         result.visit(self)
         self.write(' = (%s) env->GetStatic%sField(clz,fld);\n' % (
             get_native_type(result.get_type()), get_type_descriptor(ftype)))
