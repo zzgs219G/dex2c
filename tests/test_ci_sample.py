@@ -202,36 +202,47 @@ class TestWorkflowWiring(unittest.TestCase):
     """workflow 里的接线不能退化成"取不到就当成功"。"""
 
     def test_workflow_distinguishes_skip_from_failure(self):
-        import yaml
+        """Fetch 步骤必须区分 rc=3（跳过）与其它（失败）。
+
+        ⚠️ 不 import yaml：CI 的 requirements.txt 里没有 PyYAML，
+        测试依赖它会让 CI 直接 ModuleNotFoundError（实测踩过）。
+        这里用文本断言 —— 对"某个步骤里出现了什么"足够。
+        """
         path = os.path.join(lib.REPO_ROOT, ".github", "workflows", "build.yml")
         with open(path, encoding="utf-8") as fp:
-            doc = yaml.safe_load(fp)
+            content = fp.read()
 
-        steps = doc["jobs"]["full"]["steps"]
-        fetch = [s for s in steps if s.get("name") == "Fetch sample APK"]
-        self.assertEqual(len(fetch), 1, "找不到 Fetch sample APK 步骤")
-
-        script = fetch[0]["run"]
+        self.assertIn("Fetch sample APK", content, "找不到 Fetch sample APK 步骤")
+        # 取该步骤往后的 60 行作为它的脚本体
+        idx = content.index("Fetch sample APK")
+        script = "\n".join(content[idx:].splitlines()[:60])
         self.assertIn("rc=$?", script, "必须捕获脚本退出码")
         self.assertIn("3)", script, "必须单独处理 3（跳过）")
-        self.assertIn("*", script, "其它退出码必须当失败")
+        self.assertIn("*)", script, "其它退出码必须当失败")
 
     def test_later_steps_gated_on_have(self):
-        """取不到样本时，构建/校验/上传都不能跑。"""
-        import yaml
+        """取不到样本时，构建/校验/上传都不能跑。
+
+        同样不 import yaml（CI 没有 PyYAML）。
+        """
         path = os.path.join(lib.REPO_ROOT, ".github", "workflows", "build.yml")
         with open(path, encoding="utf-8") as fp:
-            doc = yaml.safe_load(fp)
+            lines = fp.read().splitlines()
 
-        gated = {"Transpile + build + sign", "Verify output APK", "Upload APK"}
-        for step in doc["jobs"]["full"]["steps"]:
-            if step.get("name") in gated:
-                self.assertIn(
-                    "steps.sample.outputs.have",
-                    step.get("if", ""),
-                    "步骤 %s 没被 steps.sample.outputs.have 门控 ——"
-                    "取不到样本时会跑到空文件上" % step["name"]
-                )
+        gated = ["Transpile + build + sign", "Verify output APK", "Upload APK"]
+        for step_name in gated:
+            idx = next(
+                (i for i, l in enumerate(lines) if l.strip() == "- name: " + step_name),
+                None,
+            )
+            self.assertIsNotNone(idx, "找不到步骤: %s" % step_name)
+            # 该步骤后面几行里必须有 if 门控
+            window = "\n".join(lines[idx:idx + 4])
+            self.assertIn(
+                "steps.sample.outputs.have", window,
+                "步骤 %s 没被 steps.sample.outputs.have 门控 ——"
+                "取不到样本时会跑到空文件上" % step_name
+            )
 
 
 if __name__ == "__main__":
