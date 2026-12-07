@@ -731,7 +731,6 @@ def compile_dex(apkfile, filtercfg, obfus, dynamic_register, allow_global):
 
         native_method_prototype = {}
         compiled_method_code = {}
-        errors = []
 
         for m in dex.get_methods():
             method_triple = get_method_triple(m)
@@ -748,12 +747,16 @@ def compile_dex(apkfile, filtercfg, obfus, dynamic_register, allow_global):
                 try:
                     code = compiler.get_source_method(m)
                 except Exception as e:
+                    # 每条失败只记一次。曾经写成 `errors.append(...)` 之后
+                    # `X_errors.extend(errors)`，而 errors 是循环外的累积列表 ——
+                    # 第 n 次失败会把前面 n-1 条再整体并进来一遍，n 个失败
+                    # 产出 n(n+1)/2 条错误（3 个失败 → 6 条）。错误报告是排障的
+                    # 第一手材料，不该平方级失真。
                     Logger.warning(
                         "compile method failed:%s (%s)" % (full_name, str(e)),
                         exc_info=True,
                     )
-                    errors.append("%s:%s" % (full_name, str(e)))
-                    X_errors.extend(errors)
+                    X_errors.append("%s:%s" % (full_name, str(e)))
                     continue
 
                 if code[0]:

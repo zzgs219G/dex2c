@@ -31,6 +31,12 @@ jobs:
         python3 -m compileall -q dcc.py dex2c
         python3 dcc.py --help
 
+    # 转译回归。这是唯一能拦住"修 A 打坏 B"的一层 —— 历史四次事故
+    # (7769117 白屏 / 5ecda8d 无限递归 / 1bf55f3 构造闪退 / e7f33e3 链接失败)
+    # 都是改一处验一处、别的路径靠人肉记得。详见 tests/README.md。
+    - name: Transpile regression
+      run: python3 tests/run.py
+
     - name: Get latest tag name
       id: get_latest_tag_name
       run: echo "VERSION=${GITHUB_REF/refs\/tags\//}" >> "$GITHUB_OUTPUT"
