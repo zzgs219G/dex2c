@@ -121,7 +121,7 @@ def make_temp_file(suffix=""):
     while path.exists(tmp) and path.isfile(tmp):
         random_str = get_random_str()
         tmp = path.join(".tmp", random_str + suffix)
-    open(tmp, "w")
+    open(tmp, "w", encoding="utf-8")
 
     return tmp
 
@@ -143,7 +143,7 @@ def clean_tmp_directory():
 
 class ApkEditor(object):
     dcc_cfg = {}
-    with open("dcc.cfg") as fp:
+    with open("dcc.cfg", encoding="utf-8") as fp:
         dcc_cfg = json.load(fp)
 
     # dcc.cfg paths may use Windows separators; normalize before any
@@ -278,7 +278,7 @@ def sign(unsigned_apk, signed_apk):
 
     Logger.info(f"Signing {unsigned_apk} -> {signed_apk}")
 
-    with open("dcc.cfg") as fp:
+    with open("dcc.cfg", encoding="utf-8") as fp:
         dcc_cfg = json.load(fp)
         signature = dcc_cfg["signature"]
         # Normalize separators before the existence check: a backslash path
@@ -539,7 +539,7 @@ def copy_compiled_libs(project_dir, decompiled_dir):
         # n
         android_mk_filename = "project/jni/Android.mk"
         local_module_value = ""
-        with open(android_mk_filename, "r") as android_mk_file:
+        with open(android_mk_filename, "r", encoding="utf-8") as android_mk_file:
             for line in android_mk_file:
                 if line.startswith("LOCAL_MODULE"):
                     _, local_module_value = line.split(":=", 1)
@@ -582,7 +582,7 @@ def native_class_methods(smali_path, compiled_methods):
 
     code_lines = []
     class_name = ""
-    with open(smali_path, "r") as fp:
+    with open(smali_path, "r", encoding="utf-8") as fp:
         while True:
             line = next_line()
             if not line:
@@ -603,7 +603,7 @@ def native_class_methods(smali_path, compiled_methods):
                     handle_method_body()
                     code_lines.append(".end method\n")
 
-    with open(smali_path, "w") as fp:
+    with open(smali_path, "w", encoding="utf-8") as fp:
         fp.writelines(code_lines)
 
 
@@ -928,8 +928,8 @@ def adjust_application_mk(apkfile, project_dir):
         application_mk_path = path.join(project_dir, "jni", "Application.mk")
         temp_application_mk_path = make_temp_file("-application.mk")
 
-        with open(application_mk_path, "r") as application_mk_file:
-            with open(temp_application_mk_path, "w") as temp_application_mk_file:
+        with open(application_mk_path, "r", encoding="utf-8") as application_mk_file:
+            with open(temp_application_mk_path, "w", encoding="utf-8") as temp_application_mk_file:
                 for line in application_mk_file:
                     if line.startswith("APP_ABI"):
                         line = "APP_ABI := " + " ".join(available_abis) + "\n"
@@ -1086,7 +1086,7 @@ def dcc_main(
         ollvm_cppflags = f"LOCAL_CPPFLAGS := {ollvm_flags}\n"
 
         android_mk_path = path.join(project_dir, "jni", "Android.mk")
-        with open(android_mk_path, "r+") as file:
+        with open(android_mk_path, "r+", encoding="utf-8") as file:
             lines = file.readlines()
             for index, line in enumerate(lines):
                 if "LOCAL_LDLIBS    := -llog" in line:
@@ -1097,7 +1097,7 @@ def dcc_main(
 
     # Modify the dex2c file to use the custom loader path for integrity check
     dex2c_cpp_path = path.join(project_dir, "jni", "nc", "Dex2C.cpp")
-    with open(dex2c_cpp_path, "r") as file:
+    with open(dex2c_cpp_path, "r", encoding="utf-8") as file:
         dex2c_file_data = file.read()
 
     dex2c_file_data = dex2c_file_data.replace(
@@ -1108,7 +1108,7 @@ def dcc_main(
         "Java_amimo_dcc_DccApplication", "Java_" + custom_loader.replace(".", "_")
     )
 
-    with open(dex2c_cpp_path, "w") as file:
+    with open(dex2c_cpp_path, "w", encoding="utf-8") as file:
         file.write(dex2c_file_data)
 
     if not IGNORE_APP_LIB_ABIS:
@@ -1183,7 +1183,7 @@ def dcc_main(
         temp_loader = make_temp_file("-Loader.smali")
 
         local_module_value = None
-        with open(android_mk_file_path, "r") as android_mk_file:
+        with open(android_mk_file_path, "r", encoding="utf-8") as android_mk_file:
             for line in android_mk_file:
                 if line.startswith("LOCAL_MODULE"):
                     _, local_module_value = line.split(":=", 1)
@@ -1196,7 +1196,7 @@ def dcc_main(
         else:
             raise Exception("Invalid LOCAL_MODULE defined in project/jni/Android.mk")
 
-        with open(loader_file_path, "r") as file:
+        with open(loader_file_path, "r", encoding="utf-8") as file:
             filedata = file.read()
 
         filedata = re.sub(pattern, replacement, filedata)
@@ -1204,7 +1204,7 @@ def dcc_main(
             "Lamimo/dcc/DccApplication;", "L" + custom_loader.replace(".", "/") + ";"
         )
 
-        with open(temp_loader, "w") as file:
+        with open(temp_loader, "w", encoding="utf-8") as file:
             file.write(filedata)
 
         apk_file_path = apkfile
@@ -1278,7 +1278,7 @@ def dcc_main(
                 .end method
                 """
 
-            with open(file_path, "r") as file:
+            with open(file_path, "r", encoding="utf-8") as file:
                 content = file.readlines()
 
             index = next(
@@ -1306,7 +1306,7 @@ def dcc_main(
             else:
                 content.append(code_block_to_append)
 
-            with open(file_path, "w") as file:
+            with open(file_path, "w", encoding="utf-8") as file:
                 file.writelines(content)
 
         if custom_loader.rfind(".") > -1:
@@ -1426,7 +1426,7 @@ if __name__ == "__main__":
         project_dir = None
 
     dcc_cfg = {}
-    with open("dcc.cfg") as fp:
+    with open("dcc.cfg", encoding="utf-8") as fp:
         dcc_cfg = json.load(fp)
 
     ndk_dir = normalize_path(dcc_cfg["ndk_dir"]) if "ndk_dir" in dcc_cfg else ""
