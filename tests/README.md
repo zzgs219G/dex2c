@@ -73,7 +73,7 @@ golden 有个软弱之处：fixture 退化了，golden 会跟着退化，测试�
 | `test_fixture_integrity.py` | 9 | fixture 健全性、构造函数守卫、vendored 版本 |
 | `test_filters_and_dex.py` | 10 | 过滤器语义、坏 dex 契约、错误计数 |
 | `test_string_table.py` | 14 | 字符串密文化（含两次白屏事故的回归） |
-| `test_method_section.py` | 6 | `.ncc` 段分离 |
+| `test_method_section.py` | 7 | 段属性（`.text.ncc` 并入 `.text`、禁止占用 nox 段名） |
 | `test_modernization.py` | 4 | py2 残留、依赖卫生 |
 | `test_on_demand_analysis.py` | 4 | 按需分析性能性质 |
 | `test_docs.py` | 10 | 文档链接有效、导航完整、硬约束一致 |

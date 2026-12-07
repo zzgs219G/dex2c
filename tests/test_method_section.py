@@ -72,13 +72,42 @@ class TestMethodSectionMacro(unittest.TestCase):
                       "JNI 运行时找不到符号")
 
     def test_default_section_name(self):
-        """默认段名是 .ncc（不与 nox 的 .ncx 系列冲突）。"""
+        """默认段名是 `.text.ncc` —— 链接后会被合并进 `.text`。
+
+        2026-12 从独立的 `.ncc` 改成 `.text.ncc`：独立段名是明显的加固
+        指纹（逆向者一扫段表就看出 so 被处理过）。以 `.text.` 开头的段
+        走 GNU 链接器孤儿段默认规则，自动并入 `.text`，段名不保留。
+        """
         header = os.path.join(lib.REPO_ROOT, "project", "jni", "nc", "Dex2C.h")
         with open(header, encoding="utf-8") as fp:
             content = fp.read()
         m = re.search(r"^#define\s+D2C_METHOD_SECTION\s+(.+)$", content, re.M)
-        self.assertIn('section(".ncc")', m.group(1),
-                      "默认段名应为 .ncc")
+        self.assertIsNotNone(m)
+        self.assertIn('section(".text.ncc")', m.group(1),
+                      "默认段名应为 .text.ncc（会被合并进 .text，不留指纹）")
+
+    def test_never_uses_nox_section_names(self):
+        """绝不能占用 nox 锁箱的段名。
+
+        `.ncx` / `.ncxr` / `.ncxh` / `.ncxhr` / `.nck` / `.ncks` 是
+        nox 锁箱设施的专属段（真相源：nox 的 nc_guard_layout.h）。
+        dex2c 若占用，同一段会被两方同时处理 → 运行期损坏。
+
+        这条钉住"不许为了接 VMP 就顺手写 .ncx"。
+        """
+        header = os.path.join(lib.REPO_ROOT, "project", "jni", "nc", "Dex2C.h")
+        with open(header, encoding="utf-8") as fp:
+            content = fp.read()
+
+        # 只看 #define 那一行（注释里会提到这些名字作为警告）
+        m = re.search(r"^#define\s+D2C_METHOD_SECTION\s+(.+)$", content, re.M)
+        definition = m.group(1)
+        for forbidden in (".ncx", ".ncxr", ".ncxh", ".ncxhr", ".nck", ".ncks"):
+            self.assertNotIn(
+                forbidden, definition,
+                "默认段名不能是 nox 的 %s —— 那是锁箱专属段，会冲突"
+                % forbidden
+            )
 
     def test_macro_is_overridable(self):
         """宏必须可被 -D 覆盖（下游接 VMP 的唯一入口）。"""
