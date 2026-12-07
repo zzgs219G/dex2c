@@ -69,11 +69,12 @@ jobs:
       # ⚠️ 编译日志落盘再 tail，不要直接 `| tail -20`：
       # 后者会吃掉中间的错误行，CI 红了却看不到根因（这种排查最费时）。
       - name: Build dynamic-register variant
+        env:
+          NDK_PATH: ${{ steps.ndk.outputs.ndk }}
         run: |
           set -o pipefail
           python3 .github/scripts/gen_project.py /tmp/proj-dyn
-          "${{ steps.ndk.outputs.ndk }}/ndk-build" -C /tmp/proj-dyn -j"$(nproc)" \
-            > /tmp/build-dyn.log 2>&1 || {
+          "$NDK_PATH/ndk-build" -C /tmp/proj-dyn -j"$(nproc)" > /tmp/build-dyn.log 2>&1 || {
               echo "::error::ndk-build 失败（动态注册），最后 60 行："
               tail -60 /tmp/build-dyn.log
               exit 1
@@ -82,11 +83,12 @@ jobs:
           ls -l /tmp/proj-dyn/libs/*/libstub.so
 
       - name: Build static-register variant
+        env:
+          NDK_PATH: ${{ steps.ndk.outputs.ndk }}
         run: |
           set -o pipefail
           python3 .github/scripts/gen_project.py /tmp/proj-static --static
-          "${{ steps.ndk.outputs.ndk }}/ndk-build" -C /tmp/proj-static -j"$(nproc)" \
-            > /tmp/build-static.log 2>&1 || {
+          "$NDK_PATH/ndk-build" -C /tmp/proj-static -j"$(nproc)" > /tmp/build-static.log 2>&1 || {
               echo "::error::ndk-build 失败（静态注册），最后 60 行："
               tail -60 /tmp/build-static.log
               exit 1
@@ -101,20 +103,25 @@ jobs:
             [ -f "$f" ] && { echo "===== $f ====="; cat "$f"; }
           done
 
+      # ⚠️ NDK 路径走 env 传，不用 ${{ steps.ndk.outputs.ndk }} 直接插值 ——
+      # CI 实测该插值产出的字符串带前导空格（日志里是 "[ /usr/...]"，两个空格）。
+      # env + "$VAR" 引用没有这个问题。
       - name: Verify exported symbols (dynamic)
-        run: bash .github/scripts/verify-symbols.sh \
-               "${{ steps.ndk.outputs.ndk }}" /tmp/proj-dyn/libs/arm64-v8a/libstub.so --dynamic
+        env:
+          NDK_PATH: ${{ steps.ndk.outputs.ndk }}
+        run: bash .github/scripts/verify-symbols.sh "$NDK_PATH" /tmp/proj-dyn/libs/arm64-v8a/libstub.so --dynamic
 
       - name: Verify exported symbols (static)
-        run: bash .github/scripts/verify-symbols.sh \
-               "${{ steps.ndk.outputs.ndk }}" /tmp/proj-static/libs/arm64-v8a/libstub.so --static
+        env:
+          NDK_PATH: ${{ steps.ndk.outputs.ndk }}
+        run: bash .github/scripts/verify-symbols.sh "$NDK_PATH" /tmp/proj-static/libs/arm64-v8a/libstub.so --static
 
       - name: Verify .ncc section
+        env:
+          NDK_PATH: ${{ steps.ndk.outputs.ndk }}
         run: |
-          bash .github/scripts/verify-section.sh \
-               "${{ steps.ndk.outputs.ndk }}" /tmp/proj-dyn/libs/arm64-v8a/libstub.so
-          bash .github/scripts/verify-section.sh \
-               "${{ steps.ndk.outputs.ndk }}" /tmp/proj-static/libs/arm64-v8a/libstub.so
+          bash .github/scripts/verify-section.sh "$NDK_PATH" /tmp/proj-dyn/libs/arm64-v8a/libstub.so
+          bash .github/scripts/verify-section.sh "$NDK_PATH" /tmp/proj-static/libs/arm64-v8a/libstub.so
 
       - name: Upload skeleton so
         uses: actions/upload-artifact@v4
@@ -179,7 +186,9 @@ jobs:
 
       - name: Point dcc.cfg at runner NDK
         if: steps.sample.outputs.have == '1'
-        run: python3 .github/scripts/patch-dcc-cfg.py "${{ steps.ndk.outputs.ndk }}"
+        env:
+          NDK_PATH: ${{ steps.ndk.outputs.ndk }}
+        run: python3 .github/scripts/patch-dcc-cfg.py "$NDK_PATH"
 
       - name: Write filter
         if: steps.sample.outputs.have == '1'

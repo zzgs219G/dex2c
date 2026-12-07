@@ -26,6 +26,14 @@ NDK="${1:?需要 NDK 目录}"
 SO="${2:?需要 so 路径}"
 MODE="${3:---dynamic}"
 
+# 诊断：CI 上明明传了路径却报"目录不存在"时，先确认传进来的到底是什么。
+# `| cat -A` 能暴露前导空格 / 隐藏字符 —— 这类问题肉眼看不出来。
+echo "参数诊断："
+echo "  1(NDK) = [$NDK]"
+printf '  1 原始字节: '; printf '%s' "$NDK" | cat -A
+echo "  2(SO)  = [$SO]"
+echo "  3(MODE)= [$MODE]"
+
 # 自己在 NDK 里找工具，不拼死路径 —— prebuilt 目录名随宿主平台变
 # （linux-x86_64 / darwin-x86_64 / linux-aarch64），钉死会在换平台时失败。
 # ⚠️ 不用 `local name="$1" cand` —— `set -u` 下未赋值的 local 变量
