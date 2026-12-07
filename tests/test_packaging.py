@@ -30,7 +30,11 @@ RELEASE = os.path.join(REPO, ".github", "workflows", "release.yml")
 # 分发包必须带的目录 / 根文件（与 make-zip.sh 头注释一致）
 REQUIRED_DIRS = ["androguard", "dex2c", "docs", "keystore", "loader", "project", "tools"]
 REQUIRED_FILES = [
-    "dcc.py", "dcc.cfg", "filter.txt", "requirements.txt",
+    "dcc.py",
+    # androguard_compat.py: dcc.py 从它 import，漏了会 ModuleNotFoundError。
+    # 2026-12 实际踩过：v1.0.5 发布包缺它，解压即报错。
+    "androguard_compat.py",
+    "dcc.cfg", "filter.txt", "requirements.txt",
     "README.md", "README.txt", "LICENSE", ".gitignore", "termux_install.sh",
 ]
 
@@ -132,6 +136,72 @@ class TestReleaseWorkflowWhitelist(unittest.TestCase):
         content = self._release()
         self.assertIn("tests/run.py", content,
                       "release.yml 必须在发布前跑 python3 tests/run.py")
+
+
+class TestActualPackaging(unittest.TestCase):
+    """真打一次包，验证产物能跑。
+
+    ## 为什么必须有这一层
+
+    2026-12 实际踩过：v1.0.5 的 Release 包缺 `androguard_compat.py`，
+    解压后 `python3 dcc.py --help` 直接 ModuleNotFoundError。
+    而当时测试全绿 —— 因为只检查了 make-zip.sh 的**列表文本**里有
+    "dcc.py"，没验证"真打出来的包能不能跑"。
+
+    列表里有名字 ≠ 打包时真拷进去了 ≠ 产物可运行。
+    """
+
+    def test_dcc_py_imports_resolve_in_package(self):
+        """按白名单真拷一份，然后验证 dcc.py 能 import。
+
+        不调 make-zip.sh（那要 zip 命令），直接按 DIRS/FILES 列表复制 ——
+        测的是"白名单够不够"，不是 zip 工具本身。
+        """
+        import re
+        import shutil
+        import subprocess
+        import sys
+        import tempfile
+
+        with open(MAKE_ZIP, encoding="utf-8") as fp:
+            script = fp.read()
+
+        m_dirs = re.search(r"DIRS=\(([^)]*)\)", script, re.S)
+        m_files = re.search(r"FILES=\(([^)]*)\)", script, re.S)
+        self.assertIsNotNone(m_dirs)
+        self.assertIsNotNone(m_files)
+
+        dirs = m_dirs.group(1).split()
+        files = [f for f in m_files.group(1).split() if f != "VERSION"]
+
+        stage = tempfile.mkdtemp(prefix="d2c-pkg-")
+        try:
+            pkg = os.path.join(stage, "Dex2C")
+            os.makedirs(pkg)
+            for d in dirs:
+                src = os.path.join(lib.REPO_ROOT, d)
+                if os.path.isdir(src):
+                    shutil.copytree(src, os.path.join(pkg, d),
+                                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+            for f in files:
+                src = os.path.join(lib.REPO_ROOT, f)
+                if os.path.isfile(src):
+                    shutil.copy2(src, os.path.join(pkg, f))
+
+            # 核心验证：在这个"包"里跑 dcc.py --help
+            r = subprocess.run(
+                [sys.executable, "dcc.py", "--help"],
+                cwd=pkg, capture_output=True, text=True, timeout=180,
+            )
+            self.assertEqual(
+                r.returncode, 0,
+                "按白名单打出来的包跑不了 dcc.py —— 白名单漏了文件。\n"
+                "stderr:\n" + r.stderr[-1500:]
+            )
+            self.assertIn("--filter", r.stdout,
+                          "dcc.py --help 输出异常，包可能不完整")
+        finally:
+            shutil.rmtree(stage, ignore_errors=True)
 
 
 class TestNoBuildLeftovers(unittest.TestCase):

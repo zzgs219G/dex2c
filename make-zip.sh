@@ -31,7 +31,8 @@
 #   loader/            DccApplication 模板 smali
 #   project/           ★ NDK 工程模板（jni/Android.mk、jni/nc/*.cpp、Application.mk）
 #   tools/             apkeditor / apksigner / zipalign 等
-#   dcc.py dcc.cfg filter.txt requirements.txt README.md README.txt LICENSE
+#   dcc.py androguard_compat.py dcc.cfg filter.txt requirements.txt
+#   README.md README.txt LICENSE
 #   VERSION .gitignore termux_install.sh
 #
 # ★ project/ 是产物体积的关键：jni/nc/Dex2C.cpp 的解析缓存实现、
@@ -59,7 +60,7 @@ mkdir -p "$(dirname "$OUT")"
 # ── 白名单（目录）──────────────────────────────────────────────────
 DIRS=(androguard dex2c docs keystore loader project tools)
 # ── 白名单（根目录文件）────────────────────────────────────────────
-FILES=(dcc.py dcc.cfg filter.txt requirements.txt README.md README.txt LICENSE
+FILES=(dcc.py androguard_compat.py dcc.cfg filter.txt requirements.txt README.md README.txt LICENSE
        VERSION .gitignore termux_install.sh)
 
 STAGE=$(mktemp -d)

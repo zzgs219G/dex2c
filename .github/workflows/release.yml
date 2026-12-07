@@ -61,8 +61,8 @@ jobs:
           [ -d "$d" ] || { echo "::error::白名单目录缺失: $d"; exit 1; }
           cp -r "$d" staging/Dex2C/
         done
-        for f in dcc.py dcc.cfg filter.txt requirements.txt README.md README.txt \
-                 LICENSE .gitignore termux_install.sh; do
+        for f in dcc.py androguard_compat.py dcc.cfg filter.txt requirements.txt \
+                 README.md README.txt LICENSE .gitignore termux_install.sh; do
           [ -f "$f" ] || { echo "::error::白名单文件缺失: $f"; exit 1; }
           cp "$f" staging/Dex2C/
         done
@@ -85,7 +85,7 @@ jobs:
         ZIP="Dex2C-${{ steps.get_latest_tag_name.outputs.VERSION }}.zip"
         # 关键产物断言：缺任何一个，消费方流水线就跑不起来。
         # 加新文件到白名单时，这里也要同步加 —— 否则"打包成功但缺件"。
-        for f in dcc.py dcc.cfg filter.txt requirements.txt VERSION \
+        for f in dcc.py androguard_compat.py dcc.cfg filter.txt requirements.txt VERSION \
                  tools/apkeditor.jar tools/apksigner.jar tools/manifest-editor.jar \
                  tools/zipalign \
                  keystore/debug.keystore \
