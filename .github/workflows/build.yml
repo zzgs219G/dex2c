@@ -59,7 +59,27 @@ jobs:
       - name: Locate NDK
         id: ndk
         run: |
-          NDK="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          # ⚠️ 固定 NDK r29，不用 ANDROID_NDK_LATEST_HOME。
+          #
+          # runner 预装了三个 NDK：27.3.13750724 / 29.0.14206865 /
+          # 30.0.16248370。ANDROID_NDK_LATEST_HOME 指向 r30，而消费方
+          # artifact-pipeline 明确用 r29 —— 理由是  r29 与它 tools/nox.zip
+          # 里的 libnox.a（Amice bundle 自带 r29 编）同版本，避免跨版本混链。
+          #
+          # 我们这边同理：既然分发包最终要和消费方的产物链接，NDK 版本
+          # 必须跟消费方一致，否则会在我们这里"编过"、到那边才炸。
+          #
+          # 2026-12 实测教训：用 r30 编动态注册变体时报
+          #   undefined symbol: Java_xxx(_JNIEnv*, _jobject*)
+          # 而 r29 不报 —— 根因是 extern "C" 缺失（已修），但这也说明
+          # **用错 NDK 版本会让 CI 报出消费方遇不到的问题**，反之亦然。
+          NDK="$ANDROID_SDK_ROOT/ndk/29.0.14206865"
+          [ -d "$NDK" ] || NDK="/usr/local/lib/android/sdk/ndk/29.0.14206865"
+          if [ ! -d "$NDK" ]; then
+            echo "::error::runner 上没有 NDK r29（29.0.14206865）"
+            echo "可用的：" ; ls -d /usr/local/lib/android/sdk/ndk/* 2>/dev/null
+            exit 1
+          fi
           if [ -z "$NDK" ] || [ ! -d "$NDK" ]; then
             echo "❌ runner 上没有 NDK" >&2
             ls -d /usr/local/lib/android/sdk/ndk/* 2>/dev/null >&2 || echo "   无可用 NDK" >&2
@@ -152,7 +172,27 @@ jobs:
       - name: Locate NDK
         id: ndk
         run: |
-          NDK="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          # ⚠️ 固定 NDK r29，不用 ANDROID_NDK_LATEST_HOME。
+          #
+          # runner 预装了三个 NDK：27.3.13750724 / 29.0.14206865 /
+          # 30.0.16248370。ANDROID_NDK_LATEST_HOME 指向 r30，而消费方
+          # artifact-pipeline 明确用 r29 —— 理由是  r29 与它 tools/nox.zip
+          # 里的 libnox.a（Amice bundle 自带 r29 编）同版本，避免跨版本混链。
+          #
+          # 我们这边同理：既然分发包最终要和消费方的产物链接，NDK 版本
+          # 必须跟消费方一致，否则会在我们这里"编过"、到那边才炸。
+          #
+          # 2026-12 实测教训：用 r30 编动态注册变体时报
+          #   undefined symbol: Java_xxx(_JNIEnv*, _jobject*)
+          # 而 r29 不报 —— 根因是 extern "C" 缺失（已修），但这也说明
+          # **用错 NDK 版本会让 CI 报出消费方遇不到的问题**，反之亦然。
+          NDK="$ANDROID_SDK_ROOT/ndk/29.0.14206865"
+          [ -d "$NDK" ] || NDK="/usr/local/lib/android/sdk/ndk/29.0.14206865"
+          if [ ! -d "$NDK" ]; then
+            echo "::error::runner 上没有 NDK r29（29.0.14206865）"
+            echo "可用的：" ; ls -d /usr/local/lib/android/sdk/ndk/* 2>/dev/null
+            exit 1
+          fi
           [ -d "$NDK" ] || { echo "❌ 没有 NDK"; exit 1; }
           echo "ndk=$NDK" >> "$GITHUB_OUTPUT"
 

@@ -198,6 +198,43 @@ class TestSampleUrl(unittest.TestCase):
                 os.environ["D2C_SAMPLE_URL"] = old
 
 
+class TestNdkVersionPinned(unittest.TestCase):
+    """CI 必须固定 NDK 版本，且与消费方一致。
+
+    ## 为什么
+
+    消费方 artifact-pipeline 用 r29（29.0.14206865），理由是「与
+    tools/nox.zip 里的 libnox.a 同版本，消除跨版本混链」。
+
+    runner 预装三个 NDK：27.3.13750724 / 29.0.14206865 / 30.0.16248370。
+    `ANDROID_NDK_LATEST_HOME` 指向 r30 —— 用了它，我们这边"编过"的东西
+    到消费方那边可能炸，反之亦然。
+
+    ## 实测教训（2026-12）
+
+    用 r30 编动态注册变体时报
+      undefined symbol: Java_xxx(_JNIEnv*, _jobject*)
+    根因是 extern "C" 缺失（已修），但这也说明不同 NDK 版本会暴露
+    不同的问题。CI 要和消费方用同一个版本，结论才有意义。
+    """
+
+    def test_uses_pinned_r29_not_latest(self):
+        path = os.path.join(lib.REPO_ROOT, ".github", "workflows", "build.yml")
+        with open(path, encoding="utf-8") as fp:
+            lines = fp.read().splitlines()
+
+        # 只查代码行，跳过 YAML 注释（注释里会引用该变量作为反例）
+        code = "\n".join(
+            l for l in lines if not l.lstrip().startswith("#")
+        )
+        self.assertNotIn(
+            "ANDROID_NDK_LATEST_HOME", code,
+            "不能用 ANDROID_NDK_LATEST_HOME（指向 r30，与消费方的 r29 不一致）"
+        )
+        self.assertIn("29.0.14206865", code,
+                      "应固定 NDK r29（29.0.14206865），与消费方一致")
+
+
 class TestWorkflowWiring(unittest.TestCase):
     """workflow 里的接线不能退化成"取不到就当成功"。"""
 
