@@ -127,14 +127,19 @@ private:
         capacity_ = new_cap;
         count_ = 0;
         for (unsigned i = 0; i < old_cap; ++i) {
-            if (old[i].used) insert_no_grow(old[i].key, old[i].value);
+            if (old[i].used) {
+                /* ⚠️ 旧槽里的 key 已经是我们自己的副本（insert 时深拷贝过），
+                 * 搬家时【直接转移所有权】，不能走 insert_no_grow 再拷一次
+                 * —— 那样旧副本会泄漏。 */
+                insert_owned(old[i].key, old[i].value);
+            }
         }
         free(old);
         return true;
     }
 
-    /* 前提：capacity_ > 0 且负载未超阈值 */
-    void insert_no_grow(const MemberTriple &key, V value) {
+    /* 插入一个【已拷贝】的 key（接管所有权） */
+    void insert_owned(const MemberTriple &key, V value) {
         unsigned mask = capacity_ - 1;
         unsigned i = triple_hash(key) & mask;
         for (unsigned n = 0; n < capacity_; ++n, i = (i + 1) & mask) {
@@ -146,10 +151,88 @@ private:
                 return;
             }
             if (triple_equal(slots_[i].key, key)) {
+                slots_[i].value = value;
+                return;
+            }
+        }
+    }
+
+    /* 前提：capacity_ > 0 且负载未超阈值 */
+    void insert_no_grow(const MemberTriple &key, V value) {
+        unsigned mask = capacity_ - 1;
+        unsigned i = triple_hash(key) & mask;
+        for (unsigned n = 0; n < capacity_; ++n, i = (i + 1) & mask) {
+            if (!slots_[i].used) {
+                MemberTriple owned;
+                if (!copy_key(key, &owned)) return;   /* 分配失败 → 放弃缓存 */
+                slots_[i].key = owned;
+                slots_[i].value = value;
+                slots_[i].used = true;
+                ++count_;
+                return;
+            }
+            if (triple_equal(slots_[i].key, key)) {
                 slots_[i].value = value;  /* 已存在则覆盖 */
                 return;
             }
         }
+    }
+
+    /* ⚠️⚠️ 存键时必须【深拷贝字符串】（2026-12-09 真机崩溃后定位）：
+     *
+     * 键里的三个 const char* 有两个来源：
+     *   · 不开 --string-table：C++ 字面量，静态存储，永久有效；
+     *   · 开了 --string-table：d2c_str(idx) 的返回值 —— 那是
+     *     `static thread_local char bufs[8][1024]` 的【环形槽位】，
+     *     每调用一次 d2c_str 就前进一格，**第 9 次调用会覆盖第 1 个格**。
+     *
+     * 而本表用 triple_hash / triple_equal 按【内容】比较，却只存【指针】。
+     * 一旦槽位被覆盖：
+     *   · 已存槽位的 key 指向的内存变了 → 内容与当初算 hash 时不一致；
+     *   · 新查询按新内容算 hash 去探测 → 找不到（或撞到别人的槽）→
+     *     返回【另一个类的 jclass / 另一个成员的 ID】。
+     *
+     * 实测症状（Xiaomi 2602BRT18C / Android 17）：
+     *   NoSuchFieldError: no "Ll/l֡ܳۤ;" field "l֡" in class "Ll/l᩺᩻;"
+     *   —— 报错里的类名（l/l᩺᩻）在生成代码里【只用于方法解析】，
+     *      从不用于字段解析；是缓存串键把它错配到了字段查询上。
+     *
+     * 最小复现（8 格环形 + 指针键）：put 一个类 → 再调 200 次 d2c_str
+     * → 回头查同一个类 → 未命中。深拷贝后命中。
+     *
+     * 代价：每条缓存多 3 次 strdup，缓存条目数是「不同类/成员数」量级
+     * （实测本仓 96 条），合计几 KB。且只增不减（进程生命周期内），
+     * 不接受 free 的复杂度 —— 这是加固壳，不是长跑服务。
+     */
+    static char *dup_str(const char *s) {
+        if (s == NULL) return NULL;
+        size_t n = strlen(s) + 1;
+        char *p = (char *) malloc(n);
+        if (p != NULL) memcpy(p, s, n);
+        return p;
+    }
+
+    /* 返回 false = 分配失败，调用方必须【放弃缓存】而不是存半份 key。
+     * ⚠️ 缓存是纯优化，失败时功能不变（下次重新 FindClass/GetFieldID）；
+     *    但绝不能存 NULL —— triple_hash/triple_equal 会对 class_name_
+     *    做 strlen/strcmp，而 class_name_ 永远是必需字段。 */
+    static bool copy_key(const MemberTriple &k, MemberTriple *out) {
+        char *cn = dup_str(k.class_name_);
+        char *mn = dup_str(k.member_name_);
+        char *sg = dup_str(k.signautre_);
+        if (cn == NULL ||
+            (k.member_name_ != NULL && mn == NULL) ||
+            (k.signautre_ != NULL && sg == NULL)) {
+            free(cn);
+            free(mn);
+            free(sg);
+            out->class_name_ = out->member_name_ = out->signautre_ = NULL;
+            return false;
+        }
+        out->class_name_ = cn;
+        out->member_name_ = mn;
+        out->signautre_ = sg;
+        return true;
     }
 
     Slot *slots_;
