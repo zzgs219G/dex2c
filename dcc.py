@@ -188,6 +188,22 @@ class ApkEditor(object):
         return outdir
 
     @staticmethod
+    def decompile_raw(apk):
+        """**只解出原始 dex**（`-dex`）—— 不反汇编 smali。
+
+        `-dex` 时 apkeditor 把 classes.dex 原样放进 `<outdir>/dex/classes.dex`，
+        不做 baksmali（实测 0.5s vs 3.5s），回编也只需 0.8s vs 9.7s。
+
+        与 [decompile] 的差别只在 smali 那一层：`root/`（lib/assets/res/…）与
+        `AndroidManifest.xml.bin` 两处都有，manifest-editor 照常能用。
+        """
+        outdir = make_temp_dir("dcc-apkeditor-raw-")
+        check_call(
+            ApkEditor.command("d", "-f", "-t", "raw", "-no-dex-debug", "-dex", "-i", apk, "-o", outdir)
+        )
+        return outdir
+
+    @staticmethod
     def compile(decompiled_dir):
         unsigned_apk = make_temp_file("-unsigned.apk")
         check_call(
@@ -688,6 +704,153 @@ def archive_compiled_code(project_dir):
     return outfile
 
 
+# ─────────────────────── 字节层 APK 后处理（DexPatcher） ───────────────────────
+#
+# 原来是「apkeditor 解包 → 改 smali → 回编」，实测 13.2 s/趟（解包 3.5 + 回编 9.7）。
+# 其中 smali 往返占绝大多数，而真正改动的只有几十个方法的一个字段。
+#
+# 字节层做法（见 ../DexPatcher）：
+#   apkeditor -dex 解包（0.5s，不反汇编）
+#     → d2cbridge（DexPatcher：标 native + 建 loader 类 + 插 <clinit> 调用，2s）
+#     → apkeditor 回编（0.8s）
+# 合计约 3.3s —— 省掉 ~10s。
+#
+# 只在**能用**时用（见下 bytes_path_available）：本仓库的 d2cbridge 已编译好、
+# 三个 jar 在 tools/ 里。
+
+BRIDGE_CLASS_DIR = os.path.join(current_dir, "d2cbridge", "classes")
+
+
+def bytes_path_available():
+    """字节层后处理能不能用（三个 jar + 桥接 class 都在）。
+
+    任何一样缺 -> 调用方回落原来的 smali 路径（不报错，只是慢）。
+    """
+    for p in (
+        os.path.join(tools_dir, "dexpatcher.jar"),
+        os.path.join(tools_dir, "kotlin-stdlib.jar"),
+        os.path.join(tools_dir, "smali-dexlib2.jar"),
+        os.path.join(BRIDGE_CLASS_DIR, "d2cbridge", "Main.class"),
+    ):
+        if not path.exists(p):
+            Logger.warning(
+                "字节层后处理不可用（缺 %s）→ 回落 apktool smali 路径" % p
+            )
+            return False
+    return True
+
+
+def custom_loader_conflict(apkfile, custom_loader):
+    """loader 类是否已在 apk 的 dex 里（与旧 smali 路径同样的守卫）。
+
+    旧路径在 smali 目录里看 `.smali` 文件存在与否；这里直接读 dex 的类表。
+    存在 → 返回 True（调用方应**放弃**，不能接着注入，否则重复类）。
+    """
+    try:
+        for dex in auto_vm(apkfile):
+            for c in dex.get_classes():
+                if c.get_name() == "L" + custom_loader.replace(".", "/") + ";":
+                    Logger.error(
+                        " Please, edit the Custom Loader: %s already exists.\n"
+                        % custom_loader
+                    )
+                    return True
+    except Exception:
+        return False
+    return False
+
+
+def rebuild_apk_bytes(apkfile, outapk, compiled_methods, custom_loader,
+                      project_dir, disable_signing=False):
+    """「apkeditor -dex 解包 → d2cbridge → 回编 → zipalign → 签名」一条龙。
+
+    **不反汇编 smali**（`-dex` raw 模式，dex 原样放进 `<dir>/dex/*.dex`）。
+    """
+    import subprocess
+
+    decompiled_dir = ApkEditor.decompile_raw(apkfile)
+    try:
+        # 1) 把 .so 放到 root/lib/<abi>/（与 smali 路径的 copy_compiled_libs 等价）
+        compiled_libs = path.join(project_dir, "libs")
+        root_libs = path.join(decompiled_dir, "root", "lib")
+        if path.exists(compiled_libs):
+            if not path.exists(root_libs):
+                copytree(compiled_libs, root_libs)
+            else:
+                for abi in os.listdir(root_libs):
+                    src = path.join(compiled_libs, abi)
+                    if not path.exists(src):
+                        continue
+                    dst = path.join(root_libs, abi)
+                    if not path.exists(dst):
+                        os.makedirs(dst)
+                    for f in os.listdir(src):
+                        if f.endswith(".so"):
+                            copy(path.join(src, f), path.join(dst, f))
+
+        # 2) 写 compiled_methods.txt（桥接器读它）
+        cmlist = make_temp_file("-compiled.txt")
+        with open(cmlist, "w", encoding="utf-8") as fp:
+            fp.write("\n".join(list(map("".join, compiled_methods.keys()))))
+
+        # 3) LOCAL_MODULE -> so 名（bridge 用它当 loadLibrary 的字符串）
+        module = None
+        with open(path.join(project_dir, "jni", "Android.mk"), "r", encoding="utf-8") as fp:
+            for line in fp:
+                if line.startswith("LOCAL_MODULE"):
+                    module = line.split(":=", 1)[1].strip()
+                    break
+        if not module:
+            raise Exception("Invalid LOCAL_MODULE defined in project/jni/Android.mk")
+
+        # 4) Application 类名（往它的 <clinit> 插 invoke-static）
+        app_name = get_application_name_from_manifest(apkfile)
+        app_desc = "L" + app_name.replace(".", "/") + ";" if app_name else ""
+
+        # 5) 逐个 dex 跑桥接器
+        dex_dir = path.join(decompiled_dir, "dex")
+        cp = os.pathsep.join(
+            [
+                path.join(tools_dir, "dexpatcher.jar"),
+                path.join(tools_dir, "kotlin-stdlib.jar"),
+                path.join(tools_dir, "smali-dexlib2.jar"),
+                BRIDGE_CLASS_DIR,
+            ]
+        )
+        for name in sorted(os.listdir(dex_dir)):
+            if not name.endswith(".dex"):
+                continue
+            dexfile = path.join(dex_dir, name)
+            cmd = [
+                "java", "-cp", cp, "d2cbridge.Main",
+                "--in", dexfile, "--out", dexfile,
+                "--compiled", cmlist,
+                "--loader", custom_loader,
+                "--module", module,
+            ]
+            if app_desc:
+                cmd += ["--application", app_desc]
+            Logger.info("  d2cbridge %s" % name)
+            r = subprocess.run(cmd, capture_output=True, text=True)
+            if r.returncode != 0:
+                raise Exception(
+                    "d2cbridge 失败（%s）: %s" % (name, (r.stderr or r.stdout)[-1000:])
+                )
+            for line in (r.stdout or "").strip().splitlines():
+                Logger.info("    " + line)
+
+        # 6) 回编（-dex 模式：只是把 dex 放回去，不做 smali 汇编）
+        unsigned_apk = ApkEditor.compile(decompiled_dir)
+        zipalign(unsigned_apk, outapk)
+        if not disable_signing:
+            sign(outapk, outapk)
+    finally:
+        try:
+            rmtree(decompiled_dir)
+        except Exception:
+            pass
+
+
 def compile_dex(apkfile, filtercfg, obfus, dynamic_register, allow_global,
                 obfuscate_strings=False):
     parsed_rules = []
@@ -1172,6 +1335,22 @@ def dcc_main(
     build_project(project_dir)
 
     if is_apk(apkfile) and outapk:
+        # ── 字节层后处理（DexPatcher）：不解 smali，快 ~10s ──
+        # 条件是 d2cbridge + 三个 jar 都在（bytes_path_available）。
+        # 缺一样就回落下面的 apktool smali 路径。
+        if bytes_path_available() and not custom_loader_conflict(apkfile, custom_loader):
+            try:
+                Logger.info("走字节层后处理（DexPatcher，不反汇编 smali）")
+                rebuild_apk_bytes(
+                    apkfile, outapk, compiled_methods, custom_loader,
+                    project_dir, disable_signing=disable_signing,
+                )
+                return
+            except Exception as e:
+                Logger.warning(
+                    "字节层后处理失败，回落 apktool smali 路径：%s: %s"
+                    % (type(e).__name__, e)
+                )
         decompiled_dir = ApkEditor.decompile(apkfile)
         native_compiled_dexes(decompiled_dir, compiled_methods)
         copy_compiled_libs(project_dir, decompiled_dir)
