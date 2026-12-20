@@ -721,6 +721,10 @@ def archive_compiled_code(project_dir):
 BRIDGE_CLASS_DIR = os.path.join(current_dir, "d2cbridge", "classes")
 
 
+class LoaderConflict(Exception):
+    """d2cbridge 退出码 3：loader 类已存在于 dex —— 不能回落，直接失败。"""
+
+
 def bytes_path_available():
     """字节层后处理能不能用（三个 jar + 桥接 class 都在）。
 
@@ -740,24 +744,12 @@ def bytes_path_available():
     return True
 
 
-def custom_loader_conflict(apkfile, custom_loader):
-    """loader 类是否已在 apk 的 dex 里（与旧 smali 路径同样的守卫）。
-
-    旧路径在 smali 目录里看 `.smali` 文件存在与否；这里直接读 dex 的类表。
-    存在 → 返回 True（调用方应**放弃**，不能接着注入，否则重复类）。
-    """
-    try:
-        for dex in auto_vm(apkfile):
-            for c in dex.get_classes():
-                if c.get_name() == "L" + custom_loader.replace(".", "/") + ";":
-                    Logger.error(
-                        " Please, edit the Custom Loader: %s already exists.\n"
-                        % custom_loader
-                    )
-                    return True
-    except Exception:
-        return False
-    return False
+# ⚠️ 不要在这里用 auto_vm(apkfile) 做 loader 冲突检测 —— **实测 3.2s**
+#（androguard 重新解析整个 APK）。那个检测交给 d2cbridge 里的
+# `DexCallInjector.containsClass`（dexlib2 读同一份 dex 只要 93ms）；
+# 它在同一轮里已经在读 dex，顺带判就零成本。
+# 冲突时桥接器会返回非 0，rebuild_apk_bytes 抛异常 → dcc_main 回落 smali 路径，
+# 而 smali 路径自己有「loader 已存在就报错退出」的守卫。
 
 
 def rebuild_apk_bytes(apkfile, outapk, compiled_methods, custom_loader,
@@ -832,6 +824,14 @@ def rebuild_apk_bytes(apkfile, outapk, compiled_methods, custom_loader,
                 cmd += ["--application", app_desc]
             Logger.info("  d2cbridge %s" % name)
             r = subprocess.run(cmd, capture_output=True, text=True)
+            if r.returncode == 3:
+                # ⚠️ 退出码 3 = loader 类已存在于 dex 里（见 d2cbridge.Main）。
+                # **不能回落** smali 路径：那条路径的「loader 已存在」守卫只在
+                # `application_class_name == ""` 分支里，正常包不走 → 它会用
+                # loader smali 覆盖同名 .smali，产出坏包。
+                raise LoaderConflict(
+                    (r.stderr or "").strip() or "loader 类已存在: %s" % custom_loader
+                )
             if r.returncode != 0:
                 raise Exception(
                     "d2cbridge 失败（%s）: %s" % (name, (r.stderr or r.stdout)[-1000:])
@@ -1338,12 +1338,24 @@ def dcc_main(
         # ── 字节层后处理（DexPatcher）：不解 smali，快 ~10s ──
         # 条件是 d2cbridge + 三个 jar 都在（bytes_path_available）。
         # 缺一样就回落下面的 apktool smali 路径。
-        if bytes_path_available() and not custom_loader_conflict(apkfile, custom_loader):
+        # ⚠️ 这里**不**先做 loader 冲突检测（用 auto_vm 解析整个 APK 要 3.2s）。
+        # 交给 d2cbridge 的 containsClass（dexlib2，93ms）—— 冲突时它会返回非 0，
+        # rebuild_apk_bytes 抛异常 → 下面的 smali 路径接管并报「loader 已存在」。
+        if bytes_path_available():
             try:
                 Logger.info("走字节层后处理（DexPatcher，不反汇编 smali）")
                 rebuild_apk_bytes(
                     apkfile, outapk, compiled_methods, custom_loader,
                     project_dir, disable_signing=disable_signing,
+                )
+                return
+            except LoaderConflict as e:
+                # ⚠️ 不能回落：smali 路径那段「loader 已存在就报错」的守卫只在
+                # `application_class_name == ""` 分支里，正常包不走 → 回落会
+                # 拿 loader smali 覆盖同名 .smali，产出坏包。所以直接失败。
+                Logger.error(
+                    "Custom Loader %s 已存在于 dex：%s" % (custom_loader, e),
+                    exc_info=False,
                 )
                 return
             except Exception as e:

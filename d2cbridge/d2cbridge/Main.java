@@ -83,6 +83,13 @@ public final class Main {
 
         // ── 2. 新建 loader 类 ──
         String loaderDesc = "L" + loader.replace('.', '/') + ";";
+        // ⚠️ 冲突检测在这里做（dexlib2 读同一份 dex，93ms）：loader 类已存在
+        //   就不能再注入（会重复类）。冲突 → 退出码 3，让 dcc.py 回落到
+        //   smali 路径去报那句「loader 已存在」的错。
+        if (dexpatcher.DexCallInjector.INSTANCE.containsClass(dex, loaderDesc)) {
+            System.err.println("loader 类已存在: " + loaderDesc);
+            System.exit(3);
+        }
         short[] clinit = new short[] {
             0x1a, 0,                                    // const-string v0, <string_idx@1>
             (short) 0x1071, 0, 0,                       // invoke-static {v0}, <method_idx@3>
