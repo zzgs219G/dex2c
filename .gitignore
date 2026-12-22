@@ -185,3 +185,6 @@ pyrightconfig.json
 # Local Android SDK components
 build-tools/
 platform-tools/
+
+# dcc.py 运行时创建的临时目录（dcc.py:90-92）
+.tmp/
