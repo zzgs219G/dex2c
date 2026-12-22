@@ -709,7 +709,7 @@ def archive_compiled_code(project_dir):
 # 原来是「apkeditor 解包 → 改 smali → 回编」，实测 13.2 s/趟（解包 3.5 + 回编 9.7）。
 # 其中 smali 往返占绝大多数，而真正改动的只有几十个方法的一个字段。
 #
-# 字节层做法（见 ../DexPatcher）：
+# 字节层做法（见 ../smali/dexpatcher，2026-12-23 起 DexPatcher 已并入 smali fork）：
 #   apkeditor -dex 解包（0.5s，不反汇编）
 #     → d2cbridge（DexPatcher：标 native + 建 loader 类 + 插 <clinit> 调用，2s）
 #     → apkeditor 回编（0.8s）
