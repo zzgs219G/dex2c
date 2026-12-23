@@ -1,6 +1,6 @@
 package d2cbridge;
 
-import dexpatcher.DexCallInjector;
+import dexpatcher.DexQuery;
 import dexpatcher.DexClassBuilder;
 import dexpatcher.FastInjector;
 import dexpatcher.MarkNative;
@@ -86,7 +86,7 @@ public final class Main {
         // ⚠️ 冲突检测在这里做（dexlib2 读同一份 dex，93ms）：loader 类已存在
         //   就不能再注入（会重复类）。冲突 → 退出码 3，让 dcc.py 回落到
         //   smali 路径去报那句「loader 已存在」的错。
-        if (dexpatcher.DexCallInjector.INSTANCE.containsClass(dex, loaderDesc)) {
+        if (dexpatcher.DexQuery.INSTANCE.containsClass(dex, loaderDesc)) {
             System.err.println("loader 类已存在: " + loaderDesc);
             System.exit(3);
         }
@@ -142,7 +142,7 @@ public final class Main {
             if (calls.isEmpty()) {
                 fail("[3] 解析调用失败: " + callLine + " → " + parsed.getSecond());
             }
-            DexCallInjector.Spec spec = new DexCallInjector.Spec(
+            FastInjector.Spec spec = new FastInjector.Spec(
                 application, "<clinit>", "()V", calls, false);
             FastInjector.Result fr = FastInjector.INSTANCE.tryInject(dex, spec, null);
             if (fr instanceof FastInjector.Result.Injected) {

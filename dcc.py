@@ -746,7 +746,7 @@ def bytes_path_available():
 
 # ⚠️ 不要在这里用 auto_vm(apkfile) 做 loader 冲突检测 —— **实测 3.2s**
 #（androguard 重新解析整个 APK）。那个检测交给 d2cbridge 里的
-# `DexCallInjector.containsClass`（dexlib2 读同一份 dex 只要 93ms）；
+# `DexQuery.containsClass`（dexlib2 读同一份 dex 只要 93ms）；
 # 它在同一轮里已经在读 dex，顺带判就零成本。
 # 冲突时桥接器会返回非 0，rebuild_apk_bytes 抛异常 → dcc_main 回落 smali 路径，
 # 而 smali 路径自己有「loader 已存在就报错退出」的守卫。
